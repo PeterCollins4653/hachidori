@@ -196,10 +196,12 @@ export function ankiMappedFieldNames(config, fields = []) {
 }
 
 export function ankiTemplateMarkerNames(template) {
-  return [...template.matchAll(MARKER_PATTERN)].map(match => {
-    const name = match[1].toLowerCase();
-    return MARKER_ALIASES.get(name) ?? name;
-  });
+  return [...template.matchAll(MARKER_PATTERN)].flatMap(match =>
+    match[1].split("|").map(part => {
+      const name = part.trim().toLowerCase();
+      return MARKER_ALIASES.get(name) ?? name;
+    }).filter(Boolean)
+  );
 }
 
 export function ankiCaptureRequirements(templates) {
@@ -214,8 +216,14 @@ export function ankiCaptureRequirements(templates) {
 }
 
 export function ankiTemplateErrors(template) {
-  return [...new Set([...template.matchAll(MARKER_PATTERN)].filter(match => !knownMarker(match[1].toLowerCase()))
-    .map(match => `Unknown marker: ${match[0]}`))];
+  const errors = [];
+  for (const match of template.matchAll(MARKER_PATTERN)) {
+    const parts = match[1].split("|").map(part => part.trim().toLowerCase());
+    if (parts.some(part => !part || !knownMarker(part))) {
+      errors.push(`Unknown marker: ${match[0]}`);
+    }
+  }
+  return [...new Set(errors)];
 }
 
 export function isAnkiAudioOnlyTemplate(template) {
@@ -233,9 +241,13 @@ export function renderAnkiTemplate(template, values) {
   if (errors.length) throw new Error(errors.join("\n"));
   return template.split(BREAK_PATTERN).flatMap(segment => {
     const markers = [...segment.matchAll(MARKER_PATTERN)];
-    const rendered = segment.replace(MARKER_PATTERN, (_, name) => {
-      const key = name.toLowerCase();
-      return encodeAnkiClozeBraces(values[key] ?? values[MARKER_ALIASES.get(key)] ?? "");
+    const rendered = segment.replace(MARKER_PATTERN, (_, raw) => {
+      for (const part of raw.split("|")) {
+        const key = part.trim().toLowerCase();
+        const val = values[key] ?? values[MARKER_ALIASES.get(key)] ?? "";
+        if (String(val).trim()) return encodeAnkiClozeBraces(val);
+      }
+      return "";
     });
     return markers.length && !rendered.trim() ? [] : [rendered];
   }).join("<br>");
