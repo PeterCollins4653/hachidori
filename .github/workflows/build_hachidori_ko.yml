@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -107,20 +109,61 @@ jobs:
           path: ${{ runner.temp }}/release-assets/*
           retention-days: 30
 
-      - name: Publish to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: hachidori-ko-v${{ steps.build.outputs.version }}
-          name: Hachidori KO v${{ steps.build.outputs.version }}
-          body: |
-            Patched Hachidori KO for Firefox & Chrome (commit `${{ github.sha }}`).
-            - Includes patched Korean deinflector (`transforms.json`) with English grammar explanations
-            - Yomitan-style flat popup & labeled green frequency badges
-            - Firefox Anki field mapping combobox click fix
-            - **Firefox**: Click `Hachidori-KO-firefox.xpi` (permanently signed via Mozilla AMO unlisted) to install or update.
-            - **Chrome / Edge / Brave**: Download and unzip `Hachidori-KO-chrome.zip`, open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**.
-          files: |
-            ${{ runner.temp }}/release-assets/Hachidori-KO-firefox.xpi
-            ${{ runner.temp }}/release-assets/Hachidori-KO-chrome.zip
-          fail_on_unmatched_files: false
-          make_latest: true
+      - name: Publish to GitHub Releases & Patch Notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          git fetch --tags --force
+
+          FORK_BASE="fe5de78c"
+
+          build_notes() {
+            local prev_ref="$1"
+            local curr_ref="$2"
+            local curr_tag="$3"
+            local changes
+            changes="$(git log --no-merges --pretty=format:'- %s (`%h`)' "${prev_ref}..${curr_ref}")"
+            if [ -z "$changes" ]; then
+              changes="$(git log -1 --pretty=format:'- %s (`%h`)' "$curr_ref")"
+            fi
+            printf "### What's Changed\n%s\n\n### Install\n- **Firefox**: Click \`Hachidori-KO-firefox.xpi\` (permanently signed via Mozilla AMO unlisted) to install or update.\n- **Chrome / Edge / Brave**: Download and unzip \`Hachidori-KO-chrome.zip\`, open \`chrome://extensions\`, enable **Developer mode**, and click **Load unpacked**.\n\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n" \
+              "$changes" "$GITHUB_REPOSITORY" "$prev_ref" "$curr_tag"
+          }
+
+          mapfile -t KO_TAGS < <(git tag -l 'hachidori-ko-v*' --sort=version:refname)
+          PREV_REF="$FORK_BASE"
+
+          # Backfill patch notes on past hachidori-ko-v* releases that still have the old boilerplate
+          for OLD_TAG in "${KO_TAGS[@]}"; do
+            BODY="$(gh release view "$OLD_TAG" --json body --jq '.body' 2>/dev/null || true)"
+            if [[ "$BODY" == Patched\ Hachidori\ KO* ]]; then
+              OLD_NOTES="$(build_notes "$PREV_REF" "$OLD_TAG" "$OLD_TAG")"
+              gh release edit "$OLD_TAG" --notes "$OLD_NOTES"
+              echo "Backfilled patch notes for $OLD_TAG"
+            fi
+            PREV_REF="$OLD_TAG"
+          done
+
+          TAG="hachidori-ko-v${VERSION}"
+          NEW_NOTES="$(build_notes "$PREV_REF" "HEAD" "$TAG")"
+
+          ASSETS=()
+          if [ -f "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox.xpi" ]; then
+            ASSETS+=("$RUNNER_TEMP/release-assets/Hachidori-KO-firefox.xpi")
+          elif [ -f "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox-unsigned.zip" ]; then
+            ASSETS+=("$RUNNER_TEMP/release-assets/Hachidori-KO-firefox-unsigned.zip")
+          fi
+          if [ -f "$RUNNER_TEMP/release-assets/Hachidori-KO-chrome.zip" ]; then
+            ASSETS+=("$RUNNER_TEMP/release-assets/Hachidori-KO-chrome.zip")
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+            gh release edit "$TAG" --title "Hachidori KO v${VERSION}" --notes "$NEW_NOTES" --latest
+          else
+            gh release create "$TAG" "${ASSETS[@]}" \
+              --title "Hachidori KO v${VERSION}" \
+              --notes "$NEW_NOTES" \
+              --latest
+          fi
