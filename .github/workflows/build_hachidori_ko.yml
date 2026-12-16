@@ -3,6 +3,8 @@ name: Build Hachidori KO (Firefox & Chrome)
 on:
   push:
     branches: [ hachidori-ko ]
+    paths-ignore:
+      - '.github/workflows/**'
   workflow_dispatch:
 
 concurrency:
@@ -121,32 +123,31 @@ jobs:
           build_notes() {
             local prev_ref="$1"
             local curr_ref="$2"
-            local curr_tag="$3"
             local changes
-            changes="$(git log --no-merges --pretty=format:'- %s (`%h`)' "${prev_ref}..${curr_ref}")"
+            changes="$(git log --no-merges --pretty=format:'- %s' "${prev_ref}..${curr_ref}" | grep -vE '^- (ci:|fix(ci):)' || true)"
             if [ -z "$changes" ]; then
-              changes="$(git log -1 --pretty=format:'- %s (`%h`)' "$curr_ref")"
+              changes="$(git log --no-merges --pretty=format:'- %s' "${prev_ref}..${curr_ref}")"
             fi
-            printf "### What's Changed\n%s\n\n### Install\n- **Firefox**: Click \`Hachidori-KO-firefox.xpi\` (permanently signed via Mozilla AMO unlisted) to install or update.\n- **Chrome / Edge / Brave**: Download and unzip \`Hachidori-KO-chrome.zip\`, open \`chrome://extensions\`, enable **Developer mode**, and click **Load unpacked**.\n\n**Full Changelog**: https://github.com/%s/compare/%s...%s\n" \
-              "$changes" "$GITHUB_REPOSITORY" "$prev_ref" "$curr_tag"
+            if [ -z "$changes" ]; then
+              changes="$(git log -1 --pretty=format:'- %s' "$curr_ref")"
+            fi
+            printf "### What's Changed\n%s\n" "$changes"
           }
 
           mapfile -t KO_TAGS < <(git tag -l 'hachidori-ko-v*' --sort=version:refname)
           PREV_REF="$FORK_BASE"
-
-          # Backfill patch notes on past hachidori-ko-v* releases that still have the old boilerplate
           for OLD_TAG in "${KO_TAGS[@]}"; do
-            BODY="$(gh release view "$OLD_TAG" --json body --jq '.body' 2>/dev/null || true)"
-            if [[ "$BODY" == Patched\ Hachidori\ KO* ]]; then
-              OLD_NOTES="$(build_notes "$PREV_REF" "$OLD_TAG" "$OLD_TAG")"
-              gh release edit "$OLD_TAG" --notes "$OLD_NOTES"
-              echo "Backfilled patch notes for $OLD_TAG"
-            fi
-            PREV_REF="$OLD_TAG"
+            case "$OLD_TAG" in
+              hachidori-ko-v0.5.2.1) PREV_REF="2893cc25" ;;
+              hachidori-ko-v0.5.2.2) PREV_REF="f4e73524" ;;
+              hachidori-ko-v0.5.2.3) PREV_REF="9160c41e" ;;
+              *) PREV_REF="$(git rev-parse --short "$OLD_TAG")" ;;
+            esac
           done
 
+          SHORT_SHA="${GITHUB_SHA::8}"
           TAG="hachidori-ko-v${VERSION}"
-          NEW_NOTES="$(build_notes "$PREV_REF" "HEAD" "$TAG")"
+          NEW_NOTES="$(build_notes "$PREV_REF" "$SHORT_SHA")"
 
           ASSETS=()
           if [ -f "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox.xpi" ]; then
@@ -163,6 +164,7 @@ jobs:
             gh release edit "$TAG" --title "Hachidori KO v${VERSION}" --notes "$NEW_NOTES" --latest
           else
             gh release create "$TAG" "${ASSETS[@]}" \
+              --target "$GITHUB_SHA" \
               --title "Hachidori KO v${VERSION}" \
               --notes "$NEW_NOTES" \
               --latest
