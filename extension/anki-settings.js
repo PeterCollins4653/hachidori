@@ -119,6 +119,7 @@ function createMarkerCombobox(document, id, labelText, onValue, markerListed = (
       if (!option.hidden) setActive(index);
     });
     option.addEventListener("pointerdown", event => event.preventDefault());
+    option.addEventListener("mousedown", event => event.preventDefault());
     option.addEventListener("click", () => select(index));
     listbox.append(option);
     return {
@@ -282,6 +283,7 @@ function createMarkerCombobox(document, id, labelText, onValue, markerListed = (
   });
   editor.addEventListener("keydown", handleKeydown);
   toggle.addEventListener("pointerdown", event => event.preventDefault());
+  toggle.addEventListener("mousedown", event => event.preventDefault());
   toggle.addEventListener("click", () => {
     const wasOpen = open;
     editor.focus({ preventScroll: true });

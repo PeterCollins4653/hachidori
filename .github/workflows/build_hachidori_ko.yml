@@ -1,4 +1,4 @@
-name: Build Hachidori KO (Firefox)
+name: Build Hachidori KO (Firefox & Chrome)
 
 on:
   push:
@@ -13,7 +13,7 @@ permissions:
   contents: write
 
 jobs:
-  build-firefox:
+  build-extensions:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -52,11 +52,24 @@ jobs:
           echo "out=$OUT" >> "$GITHUB_OUTPUT"
           echo "Built Hachidori KO v$VERSION"
 
-      - name: Package unsigned Firefox ZIP fallback
+      - name: Package Chrome extension ZIP & unsigned Firefox ZIP fallback
         run: |
           mkdir -p "$RUNNER_TEMP/release-assets"
-          cd "${{ steps.build.outputs.out }}"
-          zip -qr "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox-unsigned.zip" .
+          # Unsigned Firefox ZIP fallback
+          (cd "${{ steps.build.outputs.out }}" && zip -qr "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox-unsigned.zip" .)
+          # Chrome MV3 extension ZIP (excludes Firefox-only background.html & event-page.js)
+          CHROME_OUT="$RUNNER_TEMP/hachidori-ko-chrome"
+          rm -rf "$CHROME_OUT"
+          cp -r extension "$CHROME_OUT"
+          rm -f "$CHROME_OUT/background.html" "$CHROME_OUT/event-page.js"
+          node -e "
+            const fs = require('fs');
+            const p = '$CHROME_OUT/manifest.json';
+            const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+            m.version = '${{ steps.build.outputs.version }}';
+            fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+          "
+          (cd "$CHROME_OUT" && zip -qr "$RUNNER_TEMP/release-assets/Hachidori-KO-chrome.zip" .)
 
       - name: Sign unlisted XPI on Mozilla AMO
         id: sign
@@ -90,20 +103,24 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: hachidori-ko-firefox-${{ steps.build.outputs.version }}
+          name: hachidori-ko-${{ steps.build.outputs.version }}
           path: ${{ runner.temp }}/release-assets/*
           retention-days: 30
 
       - name: Publish to GitHub Releases
-        if: ${{ steps.sign.outputs.signed == 'true' }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: hachidori-ko-v${{ steps.build.outputs.version }}
           name: Hachidori KO v${{ steps.build.outputs.version }}
           body: |
-            Patched Hachidori KO for Firefox (commit `${{ github.sha }}`).
-            - Includes patched Korean deinflector (`transforms.json`)
+            Patched Hachidori KO for Firefox & Chrome (commit `${{ github.sha }}`).
+            - Includes patched Korean deinflector (`transforms.json`) with English grammar explanations
             - Yomitan-style flat popup & labeled green frequency badges
-            - Permanently signed by Mozilla AMO (unlisted) — click `Hachidori-KO-firefox.xpi` in Firefox to install or update.
-          files: ${{ runner.temp }}/release-assets/Hachidori-KO-firefox.xpi
+            - Firefox Anki field mapping combobox click fix
+            - **Firefox**: Click `Hachidori-KO-firefox.xpi` (permanently signed via Mozilla AMO unlisted) to install or update.
+            - **Chrome / Edge / Brave**: Download and unzip `Hachidori-KO-chrome.zip`, open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked**.
+          files: |
+            ${{ runner.temp }}/release-assets/Hachidori-KO-firefox.xpi
+            ${{ runner.temp }}/release-assets/Hachidori-KO-chrome.zip
+          fail_on_unmatched_files: false
           make_latest: true
