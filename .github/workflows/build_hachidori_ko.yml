@@ -1,0 +1,109 @@
+name: Build Hachidori KO (Firefox)
+
+on:
+  push:
+    branches: [ hachidori-ko ]
+  workflow_dispatch:
+
+concurrency:
+  group: build-hachidori-ko-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-firefox:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: test/tooling/package-lock.json
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Build Firefox extension directory
+        id: build
+        run: |
+          OUT="$RUNNER_TEMP/hachidori-ko-firefox"
+          python3 scripts/build-firefox.py --output-dir "$OUT"
+          # Append run number as 4th version segment so every AMO unlisted submission has a unique version
+          VERSION=$(node -e "
+            const fs = require('fs');
+            const p = '$OUT/manifest.json';
+            const m = JSON.parse(fs.readFileSync(p, 'utf8'));
+            const parts = String(m.version).split('.').slice(0, 3);
+            parts.push(String(process.env.GITHUB_RUN_NUMBER || '1'));
+            m.version = parts.join('.');
+            fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+            console.log(m.version);
+          ")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+          echo "Built Hachidori KO v$VERSION"
+
+      - name: Package unsigned Firefox ZIP fallback
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-assets"
+          cd "${{ steps.build.outputs.out }}"
+          zip -qr "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox-unsigned.zip" .
+
+      - name: Sign unlisted XPI on Mozilla AMO
+        id: sign
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "AMO_JWT_ISSUER / AMO_JWT_SECRET not configured; skipping Mozilla AMO signing."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          npm ci --prefix test/tooling
+          ARTIFACTS="$RUNNER_TEMP/web-ext-artifacts"
+          mkdir -p "$ARTIFACTS"
+          node test/tooling/node_modules/web-ext/bin/web-ext.js sign \
+            --no-config-discovery \
+            --source-dir "${{ steps.build.outputs.out }}" \
+            --artifacts-dir "$ARTIFACTS" \
+            --channel unlisted \
+            --approval-timeout 300000
+          XPI=$(ls "$ARTIFACTS"/*.xpi | head -n 1)
+          if [ -z "$XPI" ] || [ ! -f "$XPI" ]; then
+            echo "Signed XPI not found in $ARTIFACTS" >&2
+            exit 1
+          fi
+          cp "$XPI" "$RUNNER_TEMP/release-assets/Hachidori-KO-firefox.xpi"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "Signed XPI ready: $(basename "$XPI")"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hachidori-ko-firefox-${{ steps.build.outputs.version }}
+          path: ${{ runner.temp }}/release-assets/*
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        if: ${{ steps.sign.outputs.signed == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: hachidori-ko-v${{ steps.build.outputs.version }}
+          name: Hachidori KO v${{ steps.build.outputs.version }}
+          body: |
+            Patched Hachidori KO for Firefox (commit `${{ github.sha }}`).
+            - Includes patched Korean deinflector (`transforms.json`)
+            - Yomitan-style flat popup & labeled green frequency badges
+            - Permanently signed by Mozilla AMO (unlisted) — click `Hachidori-KO-firefox.xpi` in Firefox to install or update.
+          files: ${{ runner.temp }}/release-assets/Hachidori-KO-firefox.xpi
+          make_latest: true

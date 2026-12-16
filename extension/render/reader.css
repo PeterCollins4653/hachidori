@@ -3581,3 +3581,101 @@ html[data-hoshidicts-theme="girlypop"],
   margin-inline-start: calc(-1 * var(--list-padding1)); padding-inline-start: var(--list-padding1); }
 :host([data-hoshidicts-glossary-layout="compact"]) :where(.gsm-hoshidicts-popup[data-hd-language]) .gloss-sc-ul[data-sc-content="glossary"] { padding-inline-start: 0; }
 :where(.gsm-hoshidicts-popup[data-hd-language]) .gsm-hoshidicts-kanji-meanings { padding-left: 0; padding-inline-start: 22px; }
+
+/* === HACHIDORI KO: YOMITAN-STYLE POPUP START === */
+/* Flat Yomitan-style dictionary layout, classic green split-pill frequency
+ * tags, and clean borderless header action buttons. Uses Hachidori's existing
+ * palette variables so all light/dark themes continue to work seamlessly. */
+
+:host,
+html {
+  --hd-control-size: 26px;
+}
+
+/* Tighter, cleaner entry header */
+.gsm-hoshidicts-primary-header {
+  padding-top: 6px;
+  padding-bottom: 5px;
+}
+
+.gsm-hoshidicts-entry + .gsm-hoshidicts-entry {
+  margin-top: 8px;
+  padding-top: 8px;
+}
+
+/* Borderless Yomitan-style header action buttons */
+.gsm-hoshidicts-audio-button,
+.gsm-hoshidicts-mine-button,
+.gsm-hoshidicts-note-button,
+.gsm-hoshidicts-word-status-button {
+  border-color: transparent;
+  border-radius: 5px;
+}
+
+.gsm-hoshidicts-audio-button:hover:not(:disabled),
+.gsm-hoshidicts-audio-button:focus-visible,
+.gsm-hoshidicts-mine-button:hover:not(:disabled),
+.gsm-hoshidicts-mine-button:focus-visible,
+.gsm-hoshidicts-note-button:hover:not(:disabled),
+.gsm-hoshidicts-note-button:focus-visible,
+.gsm-hoshidicts-word-status-button:hover:not(:disabled),
+.gsm-hoshidicts-word-status-button:focus-visible {
+  border-color: transparent;
+  background: var(--hoshidicts-accent-soft);
+}
+
+/* Classic Yomitan green split-pill frequency badges */
+.gsm-hoshidicts-primary-frequencies {
+  gap: 5px;
+}
+
+.gsm-hoshidicts-tag-frequency {
+  border: 1px solid var(--tag-frequency-background-color);
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.gsm-hoshidicts-frequency-source {
+  padding: 2px 6px;
+  background: var(--tag-frequency-background-color);
+  color: var(--tag-text-color);
+  font-weight: 700;
+}
+
+.gsm-hoshidicts-frequency-body {
+  padding: 2px 6px;
+  background: color-mix(in srgb, var(--tag-frequency-background-color) 12%, var(--hoshidicts-palette-base-100));
+  color: var(--text-color);
+  font-weight: 600;
+}
+
+/* Unobtrusive lookup count pill */
+.gsm-hoshidicts-lookup-stats {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-color-light1);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* Flat, borderless Yomitan-style dictionary sections */
+.gsm-hoshidicts-glossary-grid {
+  gap: 0 12px;
+  margin-top: 6px;
+}
+
+.gsm-hoshidicts-glossary-card {
+  padding: 6px 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.gsm-hoshidicts-glossary-card + .gsm-hoshidicts-glossary-card {
+  padding-top: 8px;
+  border-top: 1px solid var(--hoshidicts-border);
+}
+/* === HACHIDORI KO: YOMITAN-STYLE POPUP END === */

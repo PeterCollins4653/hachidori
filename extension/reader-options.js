@@ -244,7 +244,7 @@
     // With averages on, Yomitan hides each dictionary's frequency tag; this
     // keeps them shown after the averages instead.
     showFrequencyTagsWithAverage: false,
-    showFrequencyDictionaryNames: false,
+    showFrequencyDictionaryNames: true,
     compactFrequencyNumbers: false,
     showPitchAccentFurigana: true,
     pitchAccentFuriganaDictionary: "",
