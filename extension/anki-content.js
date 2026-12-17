@@ -253,8 +253,14 @@
     record.decision = value;
     if (!record.terminal && !record.busy) {
       const state = decisionState(value);
-      setMiningButtonState(record, state, state === "view-existing" ? "" : value.error || "");
-      setStatus(record, value.error || "", value.error ? "error" : "info");
+      if (state === "error") {
+        setStatus(record, "");
+        showControls(record, false);
+      } else {
+        setMiningButtonState(record, state, state === "view-existing" ? "" : value.error || "");
+        setStatus(record, value.error || "", value.error ? "error" : "info");
+        showControls(record, true);
+      }
     }
     disabled(record);
   }
@@ -270,7 +276,10 @@
       record.needsCheck = true;
       record.decision = null;
       record.opensSettings = false;
-      if (record.add) setMiningButtonState(record, "checking");
+      if (record.add) {
+        setMiningButtonState(record, "checking");
+        showControls(record, false);
+      }
     }
   }
   function cachedViewRequest(record) {
@@ -355,13 +364,18 @@
     // button then says so and opens Settings → Anki (docs/languages.md 6.3).
     function available(records, value, error = "", emptyDeck = false) {
       for (const record of records) {
-        record.opensSettings = !value && emptyDeck && typeof openSettings === "function"
-          && !record.terminal && !cachedView(record.decision);
-        const show = value || record.custom || record.terminal || cachedView(record.decision) || record.opensSettings;
-        if (show && record.actions.isConnected) controls(record);
-        if (record.control) showControls(record, show);
-        if (!value && !show) record.needsCheck = false;
-        showUnavailable(record, value, error);
+        record.opensSettings = false;
+        const keepVisible = record.terminal || cachedView(record.decision);
+        if ((value || keepVisible) && record.actions.isConnected) controls(record);
+        if (record.control) {
+          if (!value) {
+            if (!keepVisible) setStatus(record, "");
+            showControls(record, keepVisible);
+          } else if (keepVisible) {
+            showControls(record, true);
+          }
+        }
+        if (!value && !keepVisible) record.needsCheck = false;
       }
     }
     async function requestCachedView(record) {
@@ -483,8 +497,8 @@
           record.opensSettings = false;
           if (enabled) {
             controls(record);
-            showControls(record, true);
             setMiningButtonState(record, "checking");
+            showControls(record, false);
           }
         }
         disabled(record);
