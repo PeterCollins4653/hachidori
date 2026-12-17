@@ -722,6 +722,7 @@
           record.viewChecked = false;
           record.needsCheck = true;
           setMiningButtonState(record, "checking");
+          showControls(record, false);
           setStatus(record, "");
           refresh(record.group);
         }
@@ -763,7 +764,8 @@
           record.actions.prepend(add);
         }
       }
-      Object.assign(record, { feedback, control, add, output, hidden: false });
+      add.hidden = true;
+      Object.assign(record, { feedback, control, add, output, hidden: true });
       setMiningButtonState(record, "checking");
       record.onMouseDown = event => {
         if (event.button === 0 && current(record) && !views(record) && !record.opensSettings) {
