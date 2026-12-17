@@ -3,6 +3,7 @@ import { encodeBase64 } from "./base64.js";
 import { readDebugLog, recordDebugFailure, setDebugLogLanguages } from "./debug-log.js";
 import { describeErrorMessageOrJson } from "./error-text.js";
 import { languageName } from "./language-names.js";
+import { leadingGermanWord, splitGermanCompound } from "./german-compound.js";
 import {
   httpsUrl,
   assertRecommendedDictionary,
@@ -288,6 +289,52 @@ function lookupArguments(message) {
     clampInt(message.scanLength, 1, 64, DEFAULT_SCAN_LENGTH),
     lookupOptionsJson(message.options, languageLookupOptions(message)),
   ];
+}
+
+function lookupGermanCompoundFallback(message, baseReply) {
+  const word = leadingGermanWord(message.text);
+  if (word.length < 7) return null;
+  const optionsJson = lookupOptionsJson(message.options, languageLookupOptions(message));
+  const probeCache = new Map();
+  const hasEntry = (term) => {
+    if (probeCache.has(term)) return probeCache.get(term);
+    try {
+      const probeJson = engine.ccall(
+        "hdw_lookup",
+        "string",
+        ["string", "number", "number", "string"],
+        [term, 1, term.length, optionsJson],
+      );
+      const parsed = JSON.parse(probeJson);
+      const hit = Array.isArray(parsed?.results) && parsed.results.some((r) => r.matched === term);
+      probeCache.set(term, hit);
+      return hit;
+    } catch {
+      probeCache.set(term, false);
+      return false;
+    }
+  };
+  const split = splitGermanCompound(word, hasEntry);
+  if (!split) return null;
+  const combined = [];
+  const seenKeys = new Set();
+  for (const part of [split.head, split.modifier]) {
+    const partJson = engine.ccall(
+      "hdw_lookup",
+      "string",
+      ["string", "number", "number", "string"],
+      [part, clampInt(message.maxResults, 1, 256, DEFAULT_MAX_RESULTS), part.length, optionsJson],
+    );
+    const partReply = withDefinitionTags(firstResults(withoutPersonalDictionary(
+      withoutKanjiWordFrequencies(termLookupReply(partJson, "hdw_lookup")), message), message));
+    for (const item of partReply.results) {
+      const key = `${item.expression}\0${item.reading}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      combined.push({ ...item, matched: word });
+    }
+  }
+  return combined.length > 0 ? { ...baseReply, results: combined } : null;
 }
 
 // The English name of a language, for messages.
@@ -4286,6 +4333,10 @@ const HANDLERS = {
     throwIfEngineFailed("hdw_lookup");
     const reply = withDefinitionTags(firstResults(withoutPersonalDictionary(
       withoutKanjiWordFrequencies(termLookupReply(json, "hdw_lookup")), message), message));
+    if (reply.results.length === 0 && languageLookupOptions(message).language === "de") {
+      const compoundReply = lookupGermanCompoundFallback(message, reply);
+      if (compoundReply) return compoundReply;
+    }
     return kanaRuby(message) ? withFurigana(reply) : reply;
   },
 
