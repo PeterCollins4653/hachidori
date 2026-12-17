@@ -1,3 +1,4 @@
+// Canonical 506-case German deinflection + Komposita compound splitter test suite.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

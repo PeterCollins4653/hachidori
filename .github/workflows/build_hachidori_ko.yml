@@ -47,7 +47,9 @@ jobs:
             const p = '$OUT/manifest.json';
             const m = JSON.parse(fs.readFileSync(p, 'utf8'));
             const parts = String(m.version).split('.').slice(0, 3);
-            parts.push(String(process.env.GITHUB_RUN_NUMBER || '1'));
+            const runNum = Number(process.env.GITHUB_RUN_NUMBER || '1');
+            const runAttempt = Number(process.env.GITHUB_RUN_ATTEMPT || '1');
+            parts.push(String(runAttempt > 1 ? runNum * 10 + runAttempt : runNum));
             m.version = parts.join('.');
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
             console.log(m.version);
@@ -94,7 +96,7 @@ jobs:
             --source-dir "${{ steps.build.outputs.out }}" \
             --artifacts-dir "$ARTIFACTS" \
             --channel unlisted \
-            --approval-timeout 300000
+            --approval-timeout 1800000
           XPI=$(ls "$ARTIFACTS"/*.xpi | head -n 1)
           if [ -z "$XPI" ] || [ ! -f "$XPI" ]; then
             echo "Signed XPI not found in $ARTIFACTS" >&2
