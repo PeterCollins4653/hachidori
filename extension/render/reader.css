@@ -1392,7 +1392,8 @@ html[data-hoshidicts-theme="girlypop"],
    stay mounted but hidden, and the shown result's row joins the lookup row. */
 .gsm-hoshidicts-headword[hidden],
 .gsm-hoshidicts-primary-header[data-shown-result] > .gsm-hoshidicts-entry-actions
-  > :is(.gsm-hoshidicts-mine-button, .gsm-hoshidicts-audio-control, .gsm-hoshidicts-word-status-button) {
+  > :is(.gsm-hoshidicts-mine-button,
+.gsm-hoshidicts-view-note-button, .gsm-hoshidicts-view-note-button, .gsm-hoshidicts-audio-control, .gsm-hoshidicts-word-status-button) {
   display: none;
 }
 
@@ -2070,6 +2071,7 @@ html[data-hoshidicts-theme="girlypop"],
 
 .gsm-hoshidicts-audio-button,
 .gsm-hoshidicts-mine-button,
+.gsm-hoshidicts-view-note-button,
 .gsm-hoshidicts-note-button,
 .gsm-hoshidicts-word-status-button {
   display: inline-flex;
@@ -2106,6 +2108,7 @@ html[data-hoshidicts-theme="girlypop"],
 
 .gsm-hoshidicts-audio-button:focus-visible,
 .gsm-hoshidicts-mine-button:focus-visible,
+.gsm-hoshidicts-view-note-button:focus-visible,
 .gsm-hoshidicts-note-button:focus-visible,
 .gsm-hoshidicts-word-status-button:focus-visible {
   outline: 2px solid var(--accent-color);
@@ -2113,7 +2116,8 @@ html[data-hoshidicts-theme="girlypop"],
 }
 
 .gsm-hoshidicts-audio-button:disabled,
-.gsm-hoshidicts-mine-button:disabled {
+.gsm-hoshidicts-mine-button:disabled,
+.gsm-hoshidicts-view-note-button:disabled {
   color: var(--hoshidicts-text-faint);
   cursor: default;
 }
@@ -2134,7 +2138,8 @@ html[data-hoshidicts-theme="girlypop"],
 }
 
 .gsm-hoshidicts-mine-button[data-state="view-existing"],
-.gsm-hoshidicts-mine-button[data-state="success"] {
+.gsm-hoshidicts-mine-button[data-state="success"],
+.gsm-hoshidicts-view-note-button {
   border-color: var(--hoshidicts-success);
   color: var(--hoshidicts-success);
 }
@@ -2259,6 +2264,7 @@ html[data-hoshidicts-theme="girlypop"],
 }
 
 .gsm-hoshidicts-mine-button[hidden],
+.gsm-hoshidicts-view-note-button[hidden],
 .gsm-hoshidicts-text-action-button[hidden] {
   display: none;
 }
@@ -3607,6 +3613,7 @@ html {
 /* Borderless Yomitan-style header action buttons */
 .gsm-hoshidicts-audio-button,
 .gsm-hoshidicts-mine-button,
+.gsm-hoshidicts-view-note-button,
 .gsm-hoshidicts-note-button,
 .gsm-hoshidicts-word-status-button {
   border-color: transparent;
@@ -3616,7 +3623,9 @@ html {
 .gsm-hoshidicts-audio-button:hover:not(:disabled),
 .gsm-hoshidicts-audio-button:focus-visible,
 .gsm-hoshidicts-mine-button:hover:not(:disabled),
+.gsm-hoshidicts-view-note-button:hover:not(:disabled),
 .gsm-hoshidicts-mine-button:focus-visible,
+.gsm-hoshidicts-view-note-button:focus-visible,
 .gsm-hoshidicts-note-button:hover:not(:disabled),
 .gsm-hoshidicts-note-button:focus-visible,
 .gsm-hoshidicts-word-status-button:hover:not(:disabled),

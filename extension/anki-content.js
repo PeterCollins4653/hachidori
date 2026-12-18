@@ -171,11 +171,19 @@
   function views(record) {
     return record.terminal || (record.decision?.state === "duplicate" && record.decision.canAdd === false);
   }
+  function syncViewButton(record) {
+    if (!record?.view) return;
+    const noteIds = record.decision?.noteIds;
+    const hasNotes = Array.isArray(noteIds) && noteIds.length > 0;
+    record.view.hidden = record.hidden || record.custom || views(record) || !hasNotes;
+  }
   function disabled(record) {
     if (!record.add) return;
     record.add.disabled = record.busy
       || (!record.terminal && !record.opensSettings && record.add.dataset.state !== "checking"
         && (record.needsCheck || (!record.decision?.canAdd && !views(record))));
+    if (record.view) record.view.disabled = record.busy;
+    syncViewButton(record);
   }
   // The Template a record mines with and, for a button that renders other
   // markers than its Template (More custom buttons), the button the worker
@@ -202,10 +210,12 @@
   function showControls(record, value) {
     record.hidden = !value;
     if (record.add) record.add.hidden = !value;
+    syncViewButton(record);
     syncFeedback(record);
   }
   function removeControls(record) {
     if (record?.add && !record.custom) record.add.remove();
+    record?.view?.remove();
     if (record?.add && record.custom) {
       record.add.removeEventListener("mousedown", record.onMouseDown);
       record.add.removeEventListener("click", record.onClick);
@@ -699,10 +709,11 @@
       }
     }
     // An unconfirmed write has no note ID, so Anki searches for the expression.
-    async function browse(record) {
-      if (!current(record) || record.add.disabled) return;
-      const returnFocus = keyboardFocusReturn(record.add);
+    async function browse(record, trigger = record.add) {
+      if (!current(record) || trigger?.disabled) return;
+      const returnFocus = keyboardFocusReturn(trigger ?? record.add);
       record.add.disabled = true;
+      if (record.view) record.view.disabled = true;
       const noteIds = record.terminal ? record.noteIds : record.decision?.noteIds;
       try {
         const result = await send("hd_anki_browse", { request: {
@@ -765,7 +776,23 @@
         }
       }
       add.hidden = true;
-      Object.assign(record, { feedback, control, add, output, hidden: true });
+      let view = null;
+      if (!record.custom) {
+        view = document.createElement("button");
+        view.type = "button";
+        view.className = "gsm-hoshidicts-view-note-button";
+        view.title = "View existing notes in Anki";
+        view.setAttribute("aria-label", "View existing notes in Anki");
+        view.hidden = true;
+        const viewIcon = document.createElement("span");
+        viewIcon.className = "gsm-hoshidicts-mine-icon hd-icon";
+        viewIcon.setAttribute("aria-hidden", "true");
+        viewIcon.dataset.icon = "book-search";
+        view.append(viewIcon);
+        add.after(view);
+        view.addEventListener("click", () => { void browse(record, view); });
+      }
+      Object.assign(record, { feedback, control, add, view, output, hidden: true });
       setMiningButtonState(record, "checking");
       record.onMouseDown = event => {
         if (event.button === 0 && current(record) && !views(record) && !record.opensSettings) {
