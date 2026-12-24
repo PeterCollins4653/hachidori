@@ -52,6 +52,10 @@ jobs:
             parts.push(String(runAttempt > 1 ? runNum * 10 + runAttempt : runNum));
             m.version = parts.join('.');
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+            const bv = '$OUT/build-version.js';
+            if (fs.existsSync(bv)) {
+              fs.writeFileSync(bv, 'export const BUILD_VERSION = ' + JSON.stringify(m.version) + ';\n');
+            }
             console.log(m.version);
           ")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -74,6 +78,10 @@ jobs:
             const m = JSON.parse(fs.readFileSync(p, 'utf8'));
             m.version = '${{ steps.build.outputs.version }}';
             fs.writeFileSync(p, JSON.stringify(m, null, 2) + '\n');
+            const bv = '$CHROME_OUT/build-version.js';
+            if (fs.existsSync(bv)) {
+              fs.writeFileSync(bv, 'export const BUILD_VERSION = ' + JSON.stringify(m.version) + ';\n');
+            }
           "
           (cd "$CHROME_OUT" && zip -qr "$RUNNER_TEMP/release-assets/Hachidori-KO-chrome.zip" .)
 
@@ -126,9 +134,9 @@ jobs:
             local prev_ref="$1"
             local curr_ref="$2"
             local changes
-            changes="$(git log --no-merges --pretty=format:'- %s' "${prev_ref}..${curr_ref}" | grep -vE '^- (ci:|fix(ci):)' || true)"
+            changes="$(git log --first-parent --pretty=format:'- %s' "${prev_ref}..${curr_ref}" | grep -vE '^- (ci:|fix\(ci\):)' || true)"
             if [ -z "$changes" ]; then
-              changes="$(git log --no-merges --pretty=format:'- %s' "${prev_ref}..${curr_ref}")"
+              changes="$(git log --first-parent --pretty=format:'- %s' "${prev_ref}..${curr_ref}")"
             fi
             if [ -z "$changes" ]; then
               changes="$(git log -1 --pretty=format:'- %s' "$curr_ref")"
