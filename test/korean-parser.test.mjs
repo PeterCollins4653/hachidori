@@ -78,7 +78,8 @@ const CASES = [
   ["도와서", ["돕다"]],
   ["고마워", ["고맙다"]],
   ["고마웠다", ["고맙다"]],
-  ["나아서", ["나다", "낫다"]],
+  ["나아서", ["낫다"]],
+  ["나서", ["나다"]],
   ["달라서", ["다르다"]],
   ["불러", ["부르다"]],
   ["불렀다", ["부르다"]],
@@ -130,15 +131,52 @@ const CASES = [
   ["먹겠도다", ["먹다"]],
   ["읽지않다", ["읽다"]],
   ["먹지않았다", ["먹다"]],
+  ["먹지않았지만", ["먹다"]],
+  ["먹지못했지만", ["먹다"]],
+  ["먹지마세요", ["먹다"]],
   ["읽고있다", ["읽다"]],
+  ["읽고있으면", ["읽다"]],
   ["먹고싶다", ["먹다"]],
+  ["먹고싶은데", ["먹다"]],
   ["먹어봤다", ["먹다"]],
+  ["먹어봤자", ["먹다"]],
+  ["가봤다", ["가다"]],
   ["먹어버렸다", ["먹다"]],
+  ["먹어버리면", ["먹다"]],
+  ["써놓았다", ["쓰다"]],
+  ["살거야", ["살다"]],
   ["가랬어", ["가다"]],
   ["먹댔어요", ["먹다"]],
 ];
 
-test("Hachidori WASM Korean parser passes all canonical regression cases", async () => {
+const NEGATIVE_CASES = [
+  // Upstream hoshidicts cases.tsv negatives (irregulars, stem constraints, noun+particle traps)
+  ["나아서", "나다"],
+  ["나아요", "나다"],
+  ["나아도", "나다"],
+  ["나았다", "나다"],
+  ["몰라요", "몰다"],
+  ["불러요", "불다"],
+  ["달라요", "달다"],
+  ["들은", "들다"],
+  ["들으면", "들다"],
+  ["가습니다", "가다"],
+  ["넓니다", "널다"],
+  ["감기로", "감다"],
+  ["사고는", "사다"],
+  ["물건만", "물다"],
+  ["걸려", "걸다"],
+  ["네", "다"],
+  ["아서", "다"],
+  ["어서", "다"],
+  ["에요", "다"],
+  ["말야", "말다"],
+  // Phonological coda guards on patch-noun-copula
+  ["책야", "책"],
+  ["사과이에요", "사과"],
+];
+
+test("Hachidori WASM Korean parser passes all canonical and negative regression cases", async () => {
   const { default: createHoshidicts } = await import(
     "file:///" + join(REPO_ROOT, "extension", "vendor", "hoshidicts.mjs").replace(/\\/g, "/")
   );
@@ -160,6 +198,23 @@ test("Hachidori WASM Korean parser passes all canonical regression cases", async
       failures.push(`"${input}" missing [${missing.join(", ")}], got [${[...candidates].slice(0, 8).join(", ")}]`);
     }
   }
+
+  for (const [input, forbidden] of NEGATIVE_CASES) {
+    const raw = JSON.parse(call("hdw_deinflect", "string", ["string", "string"], [disassembleFull(input), "ko"]));
+    const candidates = new Set((raw.results || []).map(r => assembleFull(r.text)));
+    if (candidates.has(forbidden)) {
+      failures.push(`"${input}" unexpectedly produced forbidden "${forbidden}"`);
+    }
+  }
+
+  // Verify 입니다만 outputs copula/particle conditions (ida/particle), not v
+  const imnidaman = JSON.parse(call("hdw_deinflect", "string", ["string", "string"], [disassembleFull("입니다만"), "ko"]));
+  const idaMatch = (imnidaman.results || []).find(r => assembleFull(r.text) === "이다");
+  assert.ok(idaMatch, "입니다만 should deinflect to 이다");
+  assert.ok(
+    idaMatch.conditions.includes("ida") || idaMatch.conditions.includes("particle"),
+    `입니다만 -> 이다 should carry ida/particle condition, got [${idaMatch.conditions.join(", ")}]`,
+  );
 
   assert.equal(failures.length, 0, `Korean deinflection failures (${failures.length}):\n${failures.join("\n")}`);
 });
