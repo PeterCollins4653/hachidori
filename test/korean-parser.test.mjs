@@ -266,6 +266,35 @@ const CASES = [
   ["가려니와", ["가다"]],
   ["가렷다", ["가다"]],
   ["갑디다", ["가다"]],
+
+  // Modern Korean grammar additions (from korean_grammar audit)
+  ["간대도", ["가다"]],
+  ["먹는다거나", ["먹다"]],
+  ["간다든지", ["가다"]],
+  ["갔다던데", ["가다"]],
+  ["먹는답시고", ["먹다"]],
+  ["가려거든", ["가다"]],
+  ["먹으려는데", ["먹다"]],
+  ["가렴", ["가다"]],
+  ["먹는데도", ["먹다"]],
+  ["가면서도", ["가다"]],
+  ["먹고서야", ["먹다"]],
+  ["먹기는요", ["먹다"]],
+  ["먹습니다만", ["먹다"]],
+  ["먹는지라", ["먹다"]],
+  ["학생인지라", ["학생"]],
+  ["먹어서인지", ["먹다"]],
+  ["좋구만요", ["좋다"]],
+  ["친구라는", ["친구"]],
+  ["사랑이란", ["사랑"]],
+  ["친구랄까", ["친구"]],
+  ["학생이랍니다", ["학생"]],
+  ["아냐", ["아니다"]],
+  ["누굴", ["누구"]],
+  ["사랑스런", ["사랑"]],
+  ["알게해줘", ["알다"]],
+  ["보고파", ["보다"]],
+  ["좋긴해", ["좋다"]],
 ];
 
 const NEGATIVE_CASES = [
@@ -295,6 +324,7 @@ const NEGATIVE_CASES = [
   ["가구", "가다"],
   ["안되", "안다"],
   ["오락", "오다"],
+  ["파란", "파다"],
 ];
 
 test("Hachidori WASM Korean parser passes all canonical and negative regression cases", async () => {
@@ -328,14 +358,16 @@ test("Hachidori WASM Korean parser passes all canonical and negative regression 
     }
   }
 
-  // Verify 입니다만 outputs copula/particle conditions (ida/particle), not v
+  // Verify 입니다만 -> 이다 carries v (krdict-en), ida (korean_grammar/kty), and particle
   const imnidaman = JSON.parse(call("hdw_deinflect", "string", ["string", "string"], [disassembleFull("입니다만"), "ko"]));
   const idaMatch = (imnidaman.results || []).find(r => assembleFull(r.text) === "이다");
   assert.ok(idaMatch, "입니다만 should deinflect to 이다");
-  assert.ok(
-    idaMatch.conditions.includes("ida") || idaMatch.conditions.includes("particle"),
-    `입니다만 -> 이다 should carry ida/particle condition, got [${idaMatch.conditions.join(", ")}]`,
-  );
+  for (const expectedCond of ["v", "ida", "particle"]) {
+    assert.ok(
+      idaMatch.conditions.includes(expectedCond),
+      `입니다만 -> 이다 should include condition "${expectedCond}", got [${idaMatch.conditions.join(", ")}]`,
+    );
+  }
 
   assert.equal(failures.length, 0, `Korean deinflection failures (${failures.length}):\n${failures.join("\n")}`);
 });
