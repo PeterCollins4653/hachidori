@@ -295,6 +295,20 @@ const CASES = [
   ["알게해줘", ["알다"]],
   ["보고파", ["보다"]],
   ["좋긴해", ["좋다"]],
+
+  // Restored contractions & spaced -고/구 싶다
+  ["먹고 싶어요", ["먹다"]],
+  ["먹구 싶어", ["먹다"]],
+  ["가구 싶다", ["가다"]],
+  ["누군", ["누구"]],
+  ["어딜", ["어디"]],
+  ["어딘", ["어디"]],
+  ["아버진", ["아버지"]],
+  ["엄만", ["엄마"]],
+  ["아빤", ["아빠"]],
+  ["이야긴", ["이야기"]],
+  ["전시횐", ["전시회"]],
+  ["전시횔", ["전시회"]],
 ];
 
 const NEGATIVE_CASES = [
@@ -358,15 +372,18 @@ test("Hachidori WASM Korean parser passes all canonical and negative regression 
     }
   }
 
-  // Verify 입니다만 -> 이다 carries v (krdict-en), ida (korean_grammar/kty), and particle
-  const imnidaman = JSON.parse(call("hdw_deinflect", "string", ["string", "string"], [disassembleFull("입니다만"), "ko"]));
-  const idaMatch = (imnidaman.results || []).find(r => assembleFull(r.text) === "이다");
-  assert.ok(idaMatch, "입니다만 should deinflect to 이다");
-  for (const expectedCond of ["v", "ida", "particle"]) {
-    assert.ok(
-      idaMatch.conditions.includes(expectedCond),
-      `입니다만 -> 이다 should include condition "${expectedCond}", got [${idaMatch.conditions.join(", ")}]`,
-    );
+  // Verify bare copula forms -> 이다 carry v (krdict-en/naver_ko_en), ida (korean_grammar/kty), and particle
+  for (const copulaSurface of ["입니다만", "입니다", "이에요", "예요", "이라서", "이야", "이라면"]) {
+    const parsed = JSON.parse(call("hdw_deinflect", "string", ["string", "string"], [disassembleFull(copulaSurface), "ko"]));
+    const idaMatches = (parsed.results || []).filter(r => assembleFull(r.text) === "이다");
+    assert.ok(idaMatches.length > 0, `${copulaSurface} should deinflect to 이다`);
+    const allConds = new Set(idaMatches.flatMap(r => r.conditions || []));
+    for (const expectedCond of ["v", "ida", "particle"]) {
+      assert.ok(
+        allConds.has(expectedCond),
+        `${copulaSurface} -> 이다 should include condition "${expectedCond}", got [${[...allConds].join(", ")}]`,
+      );
+    }
   }
 
   assert.equal(failures.length, 0, `Korean deinflection failures (${failures.length}):\n${failures.join("\n")}`);
