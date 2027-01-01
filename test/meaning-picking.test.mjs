@@ -8,8 +8,10 @@ import { resolve } from "node:path";
 
 const require = createRequire(import.meta.url);
 const HDPopup = require("../extension/render/popup.js");
+import "../extension/reader-options.js";
 const { renderAnkiTemplate } = await import("../extension/anki-templates.js");
 const { buildAnkiFields } = await import("../extension/anki-values.js");
+const { createAnkiMiningService } = await import("../extension/anki-mining.js");
 
 const {
   analyzeGlossarySenses,
@@ -18,9 +20,23 @@ const {
   extractHanjaVariantsFromText,
   extractRowHanjaInfo,
   matchHanjaGlossaries,
+  analyzeCompanionGlossaries,
 } = HDPopup;
 
-function krdictRow(word, homonym, hanja, pos, level, pronunciation, senses) {
+function krdictRow(word, homonym, hanja, pos, level, pronunciation, senses, { withExamples = false } = {}) {
+  const makeSense = (sense, idx) => ({
+    tag: "li",
+    content: [
+      { tag: "div", content: sense },
+      ...(withExamples ? [{
+        tag: "details",
+        content: [
+          { tag: "summary", content: "용례" },
+          { tag: "ul", content: [{ tag: "li", content: `예문 ${idx + 1}: ${sense}` }] },
+        ],
+      }] : []),
+    ],
+  });
   return JSON.stringify([{
     type: "structured-content",
     content: [
@@ -42,8 +58,8 @@ function krdictRow(word, homonym, hanja, pos, level, pronunciation, senses) {
       {
         tag: "ol",
         content: senses.length === 1
-          ? { tag: "li", content: [{ tag: "div", content: senses[0] }] }
-          : senses.map(sense => ({ tag: "li", content: [{ tag: "div", content: sense }] })),
+          ? makeSense(senses[0], 0)
+          : senses.map(makeSense),
       },
     ],
   }]);
@@ -345,6 +361,275 @@ test("Hanja extraction and automatic Hanja matching work across krdict-en, naver
   assert.deepEqual(matchHanjaGlossaries([krSagwa, hjSagwaOne, hjApology, hjSagwaBoth], [krSagwa]), [hjSagwaBoth]);
   assert.deepEqual(matchHanjaGlossaries([nvSagwa, hjSagwaOne, hjApology, hjSagwaBoth], [nvSagwa]), [hjSagwaBoth]);
   assert.deepEqual(matchHanjaGlossaries([krSagwa, hjSagwaOne, hjApology], [krSagwa]), [hjSagwaOne]);
+});
+
+test("analyzeCompanionGlossaries links full and [NE] companion dictionaries and prefers no-examples for Anki", () => {
+  const krFull1 = { dictionary: "한국어기초사전 영어", glossary: krdictRow("호수", "¹", "戶數", "명사", "고급", "[호ː쑤]", ["number of houses"], { withExamples: true }), definitionTags: "", termTags: "" };
+  const krFull2 = { dictionary: "한국어기초사전 영어", glossary: krdictRow("호수", "²", "湖水", "명사", "초급", "[호수]", ["lake"], { withExamples: true }), definitionTags: "", termTags: "" };
+  const krNe1 = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("호수", "¹", "戶數", "명사", "고급", "[호ː쑤]", ["number of houses"]), definitionTags: "", termTags: "" };
+  const krNe2 = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("호수", "²", "湖水", "명사", "초급", "[호수]", ["lake"]), definitionTags: "", termTags: "" };
+  const nv = { dictionary: "Naver KO-EN ｜ EN-KO", glossary: naverRow("湖水", ["a lake"]), definitionTags: "", termTags: "" };
+  const hj = { dictionary: "Hanja Dictionary", glossary: hanjaRow("湖水", ["湖 lake", "水 water"]), definitionTags: "", termTags: "" };
+
+  const info = analyzeCompanionGlossaries([krFull1, krFull2, nv, hj, krNe1, krNe2]);
+  assert.deepEqual(info.twins.get(krFull1), [krNe1]);
+  assert.deepEqual(info.twins.get(krNe1), [krFull1]);
+  assert.deepEqual(info.twins.get(krFull2), [krNe2]);
+  assert.deepEqual(info.twins.get(krNe2), [krFull2]);
+  assert.equal(info.twins.get(nv), undefined);
+  assert.equal(info.twins.get(hj), undefined);
+  assert.deepEqual([...(info.preferredCompanions.get("한국어기초사전 영어") ?? [])], ["한국어기초사전 영어 [NE]"]);
+  assert.equal(info.preferredCompanions.get("한국어기초사전 영어 [NE]"), undefined);
+
+  // Even for rows with zero <details> in the full dictionary, [NE] title still wins.
+  const noExFull = { dictionary: "한국어기초사전 영어", glossary: krdictRow("특수", "¹", "", "명사", "중급", "[특쑤]", ["special"]), definitionTags: "", termTags: "" };
+  const noExNe = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("특수", "¹", "", "명사", "중급", "[특쑤]", ["special"]), definitionTags: "", termTags: "" };
+  const noExInfo = analyzeCompanionGlossaries([noExFull, noExNe]);
+  assert.deepEqual(noExInfo.twins.get(noExFull), [noExNe]);
+  assert.deepEqual([...(noExInfo.preferredCompanions.get("한국어기초사전 영어") ?? [])], ["한국어기초사전 영어 [NE]"]);
+
+  // Renamed dictionaries without [NE] still detect preference via <details> count.
+  const renamedFull = { ...krFull2, dictionary: "KRDict Reading" };
+  const renamedCompact = { ...krNe2, dictionary: "KRDict Mining" };
+  const renamedInfo = analyzeCompanionGlossaries([renamedFull, renamedCompact]);
+  assert.deepEqual(renamedInfo.twins.get(renamedFull), [renamedCompact]);
+  assert.deepEqual([...(renamedInfo.preferredCompanions.get("KRDict Reading") ?? [])], ["KRDict Mining"]);
+
+  // Plain-text rows from unrelated dictionaries must NOT falsely pair.
+  const plainA = { dictionary: "Dict Alpha", glossary: JSON.stringify(["cat"]), definitionTags: "", termTags: "" };
+  const plainB = { dictionary: "Dict Beta", glossary: JSON.stringify(["cat"]), definitionTags: "", termTags: "" };
+  assert.equal(analyzeCompanionGlossaries([plainA, plainB]).twins.size, 0);
+});
+
+test("projectPickedResult and Anki markers prioritize [NE] companion over with-examples dictionary while keeping popup order", async () => {
+  const krFull1 = { dictionary: "한국어기초사전 영어", glossary: krdictRow("호수", "¹", "戶數", "명사", "고급", "[호ː쑤]", ["number of houses"], { withExamples: true }), definitionTags: "", termTags: "" };
+  const krFull2 = { dictionary: "한국어기초사전 영어", glossary: krdictRow("호수", "²", "湖水", "명사", "초급", "[호수]", ["lake"], { withExamples: true }), definitionTags: "", termTags: "" };
+  const nv = { dictionary: "Naver KO-EN ｜ EN-KO", glossary: naverRow("好手", ["a good move"]), definitionTags: "", termTags: "" };
+  const hj1 = { dictionary: "Hanja Dictionary", glossary: hanjaRow("戶數", ["戶 house", "數 count"]), definitionTags: "", termTags: "" };
+  const hj2 = { dictionary: "Hanja Dictionary", glossary: hanjaRow("湖水", ["湖 lake", "水 water"]), definitionTags: "", termTags: "" };
+  const krNe1 = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("호수", "¹", "戶數", "명사", "고급", "[호ː쑤]", ["number of houses"]), definitionTags: "", termTags: "" };
+  const krNe2 = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("호수", "²", "湖水", "명사", "초급", "[호수]", ["lake"]), definitionTags: "", termTags: "" };
+
+  const result = {
+    matched: "호수",
+    term: {
+      expression: "호수",
+      reading: "",
+      rules: "",
+      frequencies: [],
+      pitches: [],
+      // Full krdict is FIRST in popup order; [NE] is last.
+      glossaries: [krFull1, krFull2, nv, hj1, hj2, krNe1, krNe2],
+    },
+  };
+
+  // Picking krFull2 mirrors to krNe2 and auto-picks hj2.
+  const picks = new Map([[krFull2, "all"], [krNe2, "all"], [hj2, "all"]]);
+  const projected = projectPickedResult(result, picks);
+  assert.deepEqual(projected.pickedDictionaries, [
+    "한국어기초사전 영어 [NE]",
+    "한국어기초사전 영어",
+    "Hanja Dictionary",
+  ]);
+  assert.deepEqual(projected.result.term.glossaries, [krFull2, nv, hj2, krNe2]);
+
+  // Verify every Anki marker kind picks [NE] (with only 호수², no examples) over full krdict.
+  const request = {
+    ...projected.result,
+    pickedDictionaries: projected.pickedDictionaries,
+    trace: [],
+    sentence: "호수",
+    matchOffset: 0,
+    matched: "호수",
+    popupSelectionText: "",
+    searchQuery: "호수",
+    documentTitle: "",
+    dictionaryAliases: {},
+    dictionaryIds: {},
+    frequencyDictionaries: [],
+    definitionGroups: {
+      bilingual: ["한국어기초사전 영어", "한국어기초사전 영어 [NE]", "Naver KO-EN ｜ EN-KO"],
+    },
+  };
+  const renderDef = async ({ dictionary, firstOnly = false }) => {
+    const groups = new Map();
+    for (const row of request.term.glossaries) {
+      if (!groups.has(row.dictionary)) groups.set(row.dictionary, []);
+      groups.get(row.dictionary).push(row);
+    }
+    let selected = [...groups].filter(([name]) => dictionary === undefined || name === dictionary);
+    if (firstOnly) {
+      const match = request.pickedDictionaries.map(d => selected.find(([name]) => name === d)).find(Boolean);
+      selected = match ? [match] : selected.slice(0, 1);
+    }
+    return selected.map(([name, rows]) => `${name}:${rows.map(r => r.glossary).join("|")}`).join(";");
+  };
+  const fields = await buildAnkiFields(request, {
+    NeFallback: { value: "{single-glossary-한국어기초사전-영어-ne|single-glossary-naver-ko-en-en-ko}" },
+    FullFirstFallback: { value: "{single-glossary-한국어기초사전-영어|single-glossary-한국어기초사전-영어-ne}" },
+    FirstDef: { value: "{glossary-first}" },
+    SelectionDef: { value: "{glossary-selection}" },
+    BilingualDef: { value: "{bilingual-definition}" },
+    Hanja: { value: "{single-glossary-hanja-dictionary}" },
+  }, { definition: renderDef });
+
+  for (const field of ["NeFallback", "FullFirstFallback", "FirstDef", "SelectionDef", "BilingualDef"]) {
+    assert.ok(fields[field].startsWith("한국어기초사전 영어 [NE]:"), `${field} should use [NE] dictionary`);
+    assert.ok(fields[field].includes("lake"), `${field} should contain picked definition`);
+    assert.ok(!fields[field].includes("number of houses"), `${field} must exclude unpicked homograph`);
+    assert.ok(!fields[field].includes("용례"), `${field} must exclude examples`);
+  }
+  assert.ok(fields.Hanja.includes("【湖水】"));
+  assert.ok(!fields.Hanja.includes("【戶數】"));
+
+  // Map priority in renderAnkiTemplate beats left-to-right order.
+  assert.equal(
+    renderAnkiTemplate(
+      "{single-glossary-full|single-glossary-ne}",
+      { "single-glossary-full": "FULL", "single-glossary-ne": "NE" },
+      new Map([["single-glossary-ne", 0], ["single-glossary-full", 1]])
+    ),
+    "NE"
+  );
+});
+
+test("companion selective mining works on fresh notes and duplicate notes (Add duplicate and Overwrite)", async () => {
+  const krFull1 = { dictionary: "한국어기초사전 영어", glossary: krdictRow("보다", "¹", "", "동사", "초급", "[보다]", ["see", "watch; read", "look after"], { withExamples: true }), definitionTags: "", termTags: "" };
+  const krNe1 = { dictionary: "한국어기초사전 영어 [NE]", glossary: krdictRow("보다", "¹", "", "동사", "초급", "[보다]", ["see", "watch; read", "look after"]), definitionTags: "", termTags: "" };
+  const rawResult = {
+    matched: "보다",
+    term: { expression: "보다", reading: "", rules: "", frequencies: [], pitches: [], glossaries: [krFull1, krNe1] },
+  };
+  // User picks sense #2 ("watch; read") in full krdict → mirrored to [NE].
+  const projected = projectPickedResult(rawResult, new Map([[krFull1, new Set([1])], [krNe1, new Set([1])]]));
+
+  let config = {
+    ...globalThis.HDReaderOptions.normaliseOptions({}).anki,
+    model: "Korean",
+    deck: "Korean",
+    duplicateScope: "all",
+    duplicateBehavior: "new",
+    fieldTemplates: {
+      Word: { value: "{expression}", overwriteMode: "coalesce" },
+      Definition: { value: "{single-glossary-한국어기초사전-영어-ne}", overwriteMode: "overwrite" },
+    },
+  };
+  let nextId = 100;
+  const storedNotes = new Map();
+  const addedNotes = [];
+  const updatedNotes = [];
+  const gateway = {
+    async discover() {
+      return { connected: true, model: "Korean", models: ["Korean"], decks: ["Korean"], fields: ["Word", "Definition"], errors: [] };
+    },
+    async invoke(action, params) {
+      if (action === "canAddNotesWithErrorDetail") return params.notes.map(() => ({ canAdd: true, error: null }));
+      if (action === "modelNamesAndIds") return { Korean: 1 };
+      if (action === "addNote") {
+        const id = ++nextId;
+        storedNotes.set(id, { ...params.note.fields });
+        addedNotes.push(params.note);
+        return id;
+      }
+      if (action === "notesInfo") {
+        return params.notes.map(noteId => ({
+          noteId,
+          modelName: "Korean",
+          cards: [],
+          fields: Object.fromEntries(Object.entries(storedNotes.get(noteId)).map(([field, value]) => [field, { value }])),
+        }));
+      }
+      if (action === "updateNoteFields") {
+        storedNotes.set(params.note.id, { ...storedNotes.get(params.note.id), ...params.note.fields });
+        updatedNotes.push(params.note);
+        return null;
+      }
+      throw new Error(`Unexpected action: ${action}`);
+    },
+  };
+  const duplicateIndex = {
+    source: async () => ({ key: "test", model: "Korean", fields: ["word"] }),
+    peek: async (_cfg, expr) => ({ wordKey: expr, mature: false, noteIds: [...storedNotes.keys()], cached: storedNotes.size > 0 }),
+    lookup: async (_cfg, expr) => ({ wordKey: expr, mature: false, noteIds: [...storedNotes.keys()], cached: false }),
+    repair: async (_cfg, expr) => ({ wordKey: expr, mature: false, noteIds: [...storedNotes.keys()], cached: false }),
+    async recordWrite() {},
+    async has() { return storedNotes.size > 0; },
+  };
+  const service = createAnkiMiningService({
+    gateway,
+    readConfig: async () => config,
+    duplicateIndex,
+    buildFields: async (request, current) => ({
+      fields: await buildAnkiFields(request, current.resolved.templates, {
+        definition: async ({ dictionary }) => request.term.glossaries
+          .filter(row => row.dictionary === dictionary)
+          .map(row => row.glossary)
+          .join(""),
+      }),
+    }),
+    beforeWrite: async () => {},
+    enrich: async () => [],
+  });
+
+  const makeRequest = (configKey) => ({
+    ...projected.result,
+    pickedDictionaries: projected.pickedDictionaries,
+    configKey,
+    trace: [],
+    sentence: "보다",
+    matchOffset: 0,
+    matched: "보다",
+    popupSelectionText: "",
+    searchQuery: "보다",
+    documentTitle: "",
+    dictionaryAliases: {},
+    dictionaryIds: {},
+    frequencyDictionaries: [],
+  });
+
+  // 1. Fresh card (headword does NOT exist in Anki yet)
+  const freshStatus = await service.status();
+  const freshPreflight = await service.preflight(makeRequest(freshStatus.configKey));
+  assert.equal(freshPreflight.state, "addable");
+  const freshSubmit = await service.submit(makeRequest(freshStatus.configKey));
+  assert.equal(freshSubmit.state, "added");
+  assert.equal(addedNotes.length, 1);
+  assert.ok(addedNotes[0].fields.Definition.includes("watch; read"));
+  assert.ok(!addedNotes[0].fields.Definition.includes("see"));
+  assert.ok(!addedNotes[0].fields.Definition.includes("look after"));
+  assert.ok(!addedNotes[0].fields.Definition.includes("용례"));
+
+  // 2. Duplicate card with duplicateBehavior: "new" ("Add duplicate")
+  const dupPreflight = await service.preflight(makeRequest(freshStatus.configKey));
+  assert.equal(dupPreflight.state, "duplicate");
+  assert.equal(dupPreflight.canAdd, true);
+  const dupSubmit = await service.submit(makeRequest(freshStatus.configKey));
+  assert.equal(dupSubmit.state, "added");
+  assert.equal(addedNotes.length, 2);
+  assert.equal(addedNotes[1].options.allowDuplicate, true);
+  assert.ok(addedNotes[1].fields.Definition.includes("watch; read"));
+  assert.ok(!addedNotes[1].fields.Definition.includes("see"));
+  assert.ok(!addedNotes[1].fields.Definition.includes("용례"));
+
+  // 3. Duplicate card with duplicateBehavior: "overwrite" (pick sense #3 instead)
+  config = { ...config, duplicateBehavior: "overwrite" };
+  const owStatus = await service.status();
+  const projected3 = projectPickedResult(rawResult, new Map([[krFull1, new Set([2])], [krNe1, new Set([2])]]));
+  const owRequest = {
+    ...makeRequest(owStatus.configKey),
+    ...projected3.result,
+    pickedDictionaries: projected3.pickedDictionaries,
+  };
+  const owPreflight = await service.preflight(owRequest);
+  assert.equal(owPreflight.state, "duplicate");
+  assert.equal(owPreflight.action, "overwrite");
+  assert.equal(owPreflight.canAdd, true);
+  const owSubmit = await service.submit(owRequest);
+  assert.equal(owSubmit.state, "updated");
+  assert.equal(updatedNotes.length, 1);
+  assert.ok(updatedNotes[0].fields.Definition.includes("look after"));
+  assert.ok(!updatedNotes[0].fields.Definition.includes("watch; read"));
+  assert.ok(!updatedNotes[0].fields.Definition.includes("용례"));
 });
 
 // Optional jsdom DOM & interaction contract test (runs whenever jsdom is available).

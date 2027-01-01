@@ -148,20 +148,19 @@ export async function buildAnkiFields(request, templates, { definition, audio = 
   // picked dictionary when present, else takes the first available.
   const chosen = request.glossarySelection;
   const pickedList = Array.isArray(request.pickedDictionaries) ? request.pickedDictionaries : [];
-  const pickedSet = new Set(pickedList);
   const hasEntry = dictionary => term.glossaries.some(row => row.dictionary === dictionary);
   const chosenDictionary = () => (hasEntry(chosen?.dictionary) ? chosen.dictionary : undefined);
   const pickedDictionary = () => pickedList.find(hasEntry);
   const selectedDefinition = dictionary => (dictionary ? definition({ dictionary,
     passage: dictionary === chosen?.dictionary && typeof chosen.text === "string" && chosen.text ? chosen : null }) : "");
   // Settings → Anki → Definition fields: the chosen dictionary when it is one
-  // of the group's, else an explicitly picked dictionary in the group, else the
-  // first of the group's dictionaries with an entry.
+  // of the group's, else the highest-priority explicitly picked dictionary in
+  // the group, else the first of the group's dictionaries with an entry.
   const groupDefinition = kind => {
     const titles = request.definitionGroups?.[kind] ?? [];
     return selectedDefinition(
       titles.includes(chosenDictionary()) ? chosen.dictionary
-        : titles.find(title => pickedSet.has(title) && hasEntry(title)) ?? titles.find(hasEntry)
+        : pickedList.find(title => titles.includes(title) && hasEntry(title)) ?? titles.find(hasEntry)
     );
   };
   // The relay API and older linked browsers send no address. Like Yomitan's
@@ -276,11 +275,11 @@ export async function buildAnkiFields(request, templates, { definition, audio = 
   // and frequency templates should not create a promise per field and marker.
   if (pending.length) await Promise.all(pending);
   let preferredMarkers = null;
-  if (Array.isArray(request.pickedDictionaries) && request.pickedDictionaries.length > 0 && glossaries) {
-    const picked = new Set(request.pickedDictionaries);
-    const preferred = new Set();
+  if (pickedList.length > 0 && glossaries) {
+    const pickedRank = new Map(pickedList.map((dictionary, index) => [dictionary, index]));
+    const preferred = new Map();
     for (const [name, spec] of glossaries) {
-      if (picked.has(spec.dictionary)) preferred.add(name);
+      if (pickedRank.has(spec.dictionary)) preferred.set(name, pickedRank.get(spec.dictionary));
     }
     if (preferred.size > 0) preferredMarkers = preferred;
   }

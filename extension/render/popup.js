@@ -3913,6 +3913,7 @@
           rowAnalyses.set(glossary, analyzeGlossarySenses(glossary.glossary));
           rowHanjaInfo.set(glossary, extractRowHanjaInfo(glossary.glossary));
         }
+        const companionInfo = analyzeCompanionGlossaries(result.term.glossaries);
         const multiMeaning = result.term.glossaries.length > 1
           || [...rowAnalyses.values()].some(Boolean);
         const cardControls = [];
@@ -3951,6 +3952,29 @@
           target?.focus({ preventScroll: true });
         }
 
+        function mirrorPickToCompanions(glossary) {
+          const twins = companionInfo.twins.get(glossary);
+          if (!twins || twins.length === 0) return;
+          const pick = activePicks.get(glossary);
+          const sourceCount = rowAnalyses.get(glossary)?.count ?? 0;
+          for (const twin of twins) {
+            if (pick === undefined) {
+              activePicks.delete(twin);
+            } else if (pick === "all") {
+              activePicks.set(twin, "all");
+            } else if (pick instanceof Set && pick.size > 0) {
+              const twinCount = rowAnalyses.get(twin)?.count ?? 0;
+              if (twinCount === sourceCount && sourceCount > 0) {
+                activePicks.set(twin, new Set(pick));
+              } else {
+                activePicks.set(twin, "all");
+              }
+            } else {
+              activePicks.delete(twin);
+            }
+          }
+        }
+
         function syncAutoHanjaPicks() {
           if (hanjaManualOverride) return;
           for (const row of autoPickedHanja) activePicks.delete(row);
@@ -3973,18 +3997,27 @@
           if (!multiMeaning) return;
           let totalPicked = 0;
           let manualPicked = 0;
+          const countedRows = new Set();
           for (const cardControl of cardControls) {
             let cardHasPicks = false;
             for (const rowControl of cardControl.rows) {
               const pick = activePicks.get(rowControl.glossary);
               if (pick === "all") {
                 cardHasPicks = true;
-                totalPicked += 1;
-                if (!autoPickedHanja.has(rowControl.glossary)) manualPicked += 1;
+                if (!countedRows.has(rowControl.glossary)) {
+                  countedRows.add(rowControl.glossary);
+                  for (const twin of companionInfo.twins.get(rowControl.glossary) ?? []) countedRows.add(twin);
+                  totalPicked += 1;
+                  if (!autoPickedHanja.has(rowControl.glossary)) manualPicked += 1;
+                }
               } else if (pick instanceof Set && pick.size > 0) {
                 cardHasPicks = true;
-                totalPicked += pick.size;
-                manualPicked += pick.size;
+                if (!countedRows.has(rowControl.glossary)) {
+                  countedRows.add(rowControl.glossary);
+                  for (const twin of companionInfo.twins.get(rowControl.glossary) ?? []) countedRows.add(twin);
+                  totalPicked += pick.size;
+                  manualPicked += pick.size;
+                }
               }
             }
             if (cardHasPicks) cardControl.card.dataset.hdHasPicks = "true";
@@ -4078,6 +4111,7 @@
           const isHanja = rowHanjaInfo.get(glossary)?.isHanjaDict === true;
           if (activePicks.get(glossary) === "all") activePicks.delete(glossary);
           else activePicks.set(glossary, "all");
+          mirrorPickToCompanions(glossary);
           if (isHanja) {
             autoPickedHanja.delete(glossary);
             hanjaManualOverride = true;
@@ -4107,6 +4141,7 @@
           } else {
             activePicks.set(glossary, new Set([senseIndex]));
           }
+          mirrorPickToCompanions(glossary);
           syncAutoHanjaPicks();
           syncEntryPicks();
         }
@@ -5402,10 +5437,188 @@
     return [...matched];
   }
 
+  const NO_EXAMPLES_TITLE_PATTERN = /\[\s*ne\s*\]|\(\s*no[\s_-]*examples?\s*\)|\[\s*no[\s_-]*examples?\s*\]|\bno[\s_-]*examples?\b/iu;
+
+  function normalizeCompanionBaseTitle(title) {
+    if (typeof title !== "string") return "";
+    return title
+      .replace(/\s*(?:\[\s*ne\s*\]|\(\s*no[\s_-]*examples?\s*\)|\[\s*no[\s_-]*examples?\s*\]|\bno[\s_-]*examples?\b)\s*/giu, " ")
+      .replace(/\s+/gu, " ")
+      .trim()
+      .toLocaleLowerCase();
+  }
+
+  function stripStructuredDetails(node, state) {
+    if (Array.isArray(node)) {
+      const out = [];
+      for (const item of node) {
+        if (item && typeof item === "object" && !Array.isArray(item)
+            && typeof item.tag === "string" && item.tag.toLowerCase() === "details") {
+          state.hadDetails = true;
+          continue;
+        }
+        out.push(stripStructuredDetails(item, state));
+      }
+      return out;
+    }
+    if (node && typeof node === "object") {
+      if (node.type === "structured-content") state.isStructured = true;
+      const out = {};
+      for (const [key, value] of Object.entries(node)) {
+        if (key === "content" && value && typeof value === "object" && !Array.isArray(value)
+            && typeof value.tag === "string" && value.tag.toLowerCase() === "details") {
+          state.hadDetails = true;
+          continue;
+        }
+        out[key] = key === "content" ? stripStructuredDetails(value, state) : value;
+      }
+      return out;
+    }
+    return node;
+  }
+
+  function canonicalCompanionInfo(rawGlossary) {
+    if (typeof rawGlossary !== "string" || !rawGlossary) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(rawGlossary);
+    } catch {
+      return null;
+    }
+    const state = { hadDetails: false, isStructured: false };
+    const stripped = stripStructuredDetails(parsed, state);
+    return {
+      key: JSON.stringify(stripped),
+      hadDetails: state.hadDetails,
+      isStructured: state.isStructured,
+    };
+  }
+
+  // Pairs companion dictionary variants (e.g. a full dictionary with <details>
+  // examples and its [NE] / no-examples companion) row-for-row so picking a
+  // meaning in either syncs to both, and identifies which companion should
+  // take priority when exporting to Anki.
+  function analyzeCompanionGlossaries(glossaries) {
+    const twins = new Map();
+    const preferredCompanions = new Map();
+    if (!Array.isArray(glossaries) || glossaries.length < 2) {
+      return { twins, preferredCompanions };
+    }
+    const dictionaries = new Set();
+    for (const row of glossaries) {
+      if (row && typeof row.dictionary === "string") dictionaries.add(row.dictionary);
+    }
+    if (dictionaries.size < 2) return { twins, preferredCompanions };
+
+    const dictOccurrences = new Map();
+    const bySlot = new Map();
+    for (const row of glossaries) {
+      if (!row || typeof row.dictionary !== "string") continue;
+      const info = canonicalCompanionInfo(row.glossary);
+      if (!info) continue;
+      let counts = dictOccurrences.get(row.dictionary);
+      if (!counts) {
+        counts = new Map();
+        dictOccurrences.set(row.dictionary, counts);
+      }
+      const occ = counts.get(info.key) ?? 0;
+      counts.set(info.key, occ + 1);
+      const slotKey = `${occ}\0${info.key}`;
+      let slot = bySlot.get(slotKey);
+      if (!slot) {
+        slot = [];
+        bySlot.set(slotKey, slot);
+      }
+      slot.push({ row, dict: row.dictionary, info });
+    }
+
+    const baseTitles = new Map();
+    const baseTitleOf = dict => {
+      if (!baseTitles.has(dict)) baseTitles.set(dict, normalizeCompanionBaseTitle(dict));
+      return baseTitles.get(dict);
+    };
+    const addTwin = (a, b) => {
+      let list = twins.get(a);
+      if (!list) {
+        list = [];
+        twins.set(a, list);
+      }
+      if (!list.includes(b)) list.push(b);
+    };
+    const pairStats = new Map();
+    for (const slot of bySlot.values()) {
+      if (slot.length < 2) continue;
+      for (let i = 0; i < slot.length; i += 1) {
+        for (let j = i + 1; j < slot.length; j += 1) {
+          const a = slot[i];
+          const b = slot[j];
+          if (a.dict === b.dict) continue;
+          const eligible = a.info.isStructured || b.info.isStructured
+            || (baseTitleOf(a.dict) !== "" && baseTitleOf(a.dict) === baseTitleOf(b.dict));
+          if (!eligible) continue;
+          addTwin(a.row, b.row);
+          addTwin(b.row, a.row);
+          const [first, second] = a.dict < b.dict ? [a, b] : [b, a];
+          const pairKey = `${first.dict}\0${second.dict}`;
+          let stats = pairStats.get(pairKey);
+          if (!stats) {
+            stats = { dictA: first.dict, dictB: second.dict, detailsA: 0, detailsB: 0 };
+            pairStats.set(pairKey, stats);
+          }
+          if (first.info.hadDetails) stats.detailsA += 1;
+          if (second.info.hadDetails) stats.detailsB += 1;
+        }
+      }
+    }
+
+    const markPreferred = (baseDict, preferredDict) => {
+      let set = preferredCompanions.get(baseDict);
+      if (!set) {
+        set = new Set();
+        preferredCompanions.set(baseDict, set);
+      }
+      set.add(preferredDict);
+    };
+    for (const stats of pairStats.values()) {
+      const neA = NO_EXAMPLES_TITLE_PATTERN.test(stats.dictA);
+      const neB = NO_EXAMPLES_TITLE_PATTERN.test(stats.dictB);
+      if (neB && !neA) markPreferred(stats.dictA, stats.dictB);
+      else if (neA && !neB) markPreferred(stats.dictB, stats.dictA);
+      else if (stats.detailsB === 0 && stats.detailsA > 0) markPreferred(stats.dictA, stats.dictB);
+      else if (stats.detailsA === 0 && stats.detailsB > 0) markPreferred(stats.dictB, stats.dictA);
+    }
+    return { twins, preferredCompanions };
+  }
+
+  function orderPickedDictionaries(pickedDictionaries, preferredCompanions) {
+    if (!preferredCompanions || preferredCompanions.size === 0 || pickedDictionaries.length < 2) {
+      return pickedDictionaries;
+    }
+    const pickedSet = new Set(pickedDictionaries);
+    const ordered = [];
+    const emitted = new Set();
+    for (const dict of pickedDictionaries) {
+      if (emitted.has(dict)) continue;
+      const preferred = preferredCompanions.get(dict);
+      if (preferred) {
+        for (const companion of preferred) {
+          if (pickedSet.has(companion) && !emitted.has(companion)) {
+            emitted.add(companion);
+            ordered.push(companion);
+          }
+        }
+      }
+      emitted.add(dict);
+      ordered.push(dict);
+    }
+    return ordered;
+  }
+
   // Per-dictionary selective mining: dictionaries with >= 1 picked row/sense
   // are filtered to only their picked items; untouched dictionaries stay intact
   // (e.g. a separate {single-glossary-hanja-dictionary} field). `pickedDictionaries`
-  // lets Anki's `|` fallback pipelines prioritize explicitly picked dictionaries.
+  // lets Anki's `|` fallback pipelines prioritize explicitly picked dictionaries
+  // (with no-examples companions ranked ahead of their with-examples counterparts).
   function projectPickedResult(result, picks) {
     if (!result?.term?.glossaries || !(picks instanceof Map) || picks.size === 0) {
       return { result, pickedDictionaries: [] };
@@ -5422,6 +5635,9 @@
       }
     }
     if (pickedDictionaries.length === 0) return { result, pickedDictionaries: [] };
+    const { preferredCompanions } = pickedDictionaries.length > 1
+      ? analyzeCompanionGlossaries(result.term.glossaries.filter(glossary => pickedDictSet.has(glossary.dictionary)))
+      : { preferredCompanions: new Map() };
     const glossaries = [];
     for (const glossary of result.term.glossaries) {
       if (!pickedDictSet.has(glossary.dictionary)) {
@@ -5436,7 +5652,7 @@
     }
     return {
       result: { ...result, term: { ...result.term, glossaries } },
-      pickedDictionaries,
+      pickedDictionaries: orderPickedDictionaries(pickedDictionaries, preferredCompanions),
     };
   }
 
@@ -5544,5 +5760,6 @@
     extractHanjaVariantsFromText,
     extractRowHanjaInfo,
     matchHanjaGlossaries,
+    analyzeCompanionGlossaries,
   };
 }));

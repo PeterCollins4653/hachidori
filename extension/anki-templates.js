@@ -225,6 +225,21 @@ export function isAnkiAudioOnlyTemplate(template) {
   return hasAudio && !rest.trim();
 }
 
+function orderFallbackParts(parts, preferredMarkers) {
+  if (!preferredMarkers || preferredMarkers.size === 0) return parts;
+  if (preferredMarkers instanceof Map) {
+    const preferred = [];
+    const rest = [];
+    for (const key of parts) {
+      if (preferredMarkers.has(key)) preferred.push(key);
+      else rest.push(key);
+    }
+    preferred.sort((a, b) => preferredMarkers.get(a) - preferredMarkers.get(b));
+    return [...preferred, ...rest];
+  }
+  return [...parts.filter(key => preferredMarkers.has(key)), ...parts.filter(key => !preferredMarkers.has(key))];
+}
+
 export function renderAnkiTemplate(template, values, preferredMarkers = null) {
   const errors = ankiTemplateErrors(template);
   if (errors.length) throw new Error(errors.join("\n"));
@@ -232,9 +247,7 @@ export function renderAnkiTemplate(template, values, preferredMarkers = null) {
     const markers = [...segment.matchAll(MARKER_PATTERN)];
     const rendered = segment.replace(MARKER_PATTERN, (_, raw) => {
       const parts = raw.split("|").map(part => part.trim().toLowerCase());
-      const ordered = preferredMarkers?.size
-        ? [...parts.filter(key => preferredMarkers.has(key)), ...parts.filter(key => !preferredMarkers.has(key))]
-        : parts;
+      const ordered = orderFallbackParts(parts, preferredMarkers);
       for (const key of ordered) {
         const val = values[key] ?? values[MARKER_ALIASES.get(key)] ?? "";
         if (String(val).trim()) return encodeAnkiClozeBraces(val);

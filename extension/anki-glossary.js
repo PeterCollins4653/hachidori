@@ -281,14 +281,19 @@ export function createAnkiDefinitionRenderer(document, request, filenameFor,
     }
   }
 
-  const pickedDictionaries = new Set(Array.isArray(request.pickedDictionaries) ? request.pickedDictionaries : []);
+  const pickedList = Array.isArray(request.pickedDictionaries) ? request.pickedDictionaries : [];
   // `passage` is the popup's selected text, bold in the field ({glossary-selection}).
   return async ({ dictionary, firstOnly = false, brief = false, noDictionary = false, plain = false, passage = null }) => {
     let selected = [...groups].filter(([name]) => dictionary === undefined || name === dictionary);
     if (firstOnly) {
-      const picked = pickedDictionaries.size > 0
-        ? selected.find(([name]) => pickedDictionaries.has(name))
-        : null;
+      let picked = null;
+      for (const preferred of pickedList) {
+        const match = selected.find(([name]) => name === preferred);
+        if (match) {
+          picked = match;
+          break;
+        }
+      }
       selected = picked ? [picked] : selected.slice(0, 1);
     }
     if (!selected.length) return "";
