@@ -237,7 +237,7 @@
         >
           <div class="card-head">
             <h1 id="import-heading" tabindex="-1">Add dictionaries</h1>
-            <p class="hint">Yomitan ZIP files and MDX dictionaries, stored on this device.</p>
+            <p class="hint">Yomitan ZIP files, Yomitan dictionary collections and MDX dictionaries, stored on this device.</p>
           </div>
           <p class="field-hint sharing-linked-notice" id="sharing-import-notice" hidden>Dictionaries live on the linked Hachidori: ZIP files you import here are sent to it and installed there.</p>
           <div
@@ -251,7 +251,7 @@
                 <input
                   id="import-file"
                   type="file"
-                  accept=".zip,application/zip,.mdx,.mdd"
+                  accept=".zip,application/zip,.json,application/json,.mdx,.mdd"
                   multiple
                 />
               </label>
@@ -263,7 +263,7 @@
               ></output>
             </div>
             <p class="import-drop-hint" id="import-drop-hint">
-              Or drag and drop Yomitan ZIP files, or an MDX dictionary with its MDD files, here.
+              Or drag and drop Yomitan ZIP files, a Yomitan dictionary collection (.json), or an MDX dictionary with its MDD files, here.
             </p>
           </div>
           <div id="import-progress"></div>
@@ -925,20 +925,23 @@
                     </span>
                     <span class="field-hint">Text stays opaque.</span>
                   </label>
-                  <label class="field">
-                    <span class="field-label">Width</span>
-                    <span class="input-suffix">
-                      <input id="opt-popup-width" type="number" min="280" max="1200" step="1" />
-                      <span class="suffix">px</span>
-                    </span>
-                  </label>
-                  <label class="field">
-                    <span class="field-label">Height</span>
-                    <span class="input-suffix">
-                      <input id="opt-popup-height" type="number" min="200" max="900" step="1" />
-                      <span class="suffix">px</span>
-                    </span>
-                  </label>
+                  <div class="field-pair">
+                    <label class="field">
+                      <span class="field-label">Popup width</span>
+                      <span class="input-suffix">
+                        <input id="opt-popup-width" type="number" min="280" max="1200" step="1" aria-describedby="popup-size-hint" />
+                        <span class="suffix">px</span>
+                      </span>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Popup height</span>
+                      <span class="input-suffix">
+                        <input id="opt-popup-height" type="number" min="200" max="900" step="1" aria-describedby="popup-size-hint" />
+                        <span class="suffix">px</span>
+                      </span>
+                    </label>
+                    <p class="field-hint" id="popup-size-hint">Popups shrink to fit smaller windows.</p>
+                  </div>
                 </div>
                 <label class="field">
                   <span class="field-label">Scale</span>
@@ -948,7 +951,6 @@
                   </span>
                   <span class="field-hint">Scale the whole popup, including text and controls. 100% is the default.</span>
                 </label>
-                <p class="field-hint">Popups shrink to fit smaller windows.</p>
                 <label class="field" data-design-setting="popupToolbarPosition" data-search-keywords="header">
                   <span class="field-label">Headword and toolbar position</span>
                   <select id="opt-popup-toolbar">
@@ -974,7 +976,7 @@
                       <option value="3">3 columns</option>
                       <option value="4">4 columns</option>
                     </select>
-                    <span class="field-hint">Arrange definition cards side by side.</span>
+                    <span class="field-hint" id="popup-columns-hint">Shows definitions in one column.</span>
                   </label>
                   <label class="field" data-design-setting="glossaryLayoutMode">
                     <span class="field-label">Compact glossaries</span>
@@ -1003,7 +1005,7 @@
                   <label class="field" data-design-setting="kanjiClickDictionary" data-requires="characterView">
                     <span class="field-label" data-character-label>Clicked-kanji dictionary</span>
                     <select id="opt-kanji-dictionary"></select>
-                    <span class="field-hint" data-character-label>Term dictionaries also work when they contain a single-kanji entry. A group shows each of its dictionaries with an entry as its own tab, in group order.</span>
+                    <span class="field-hint" data-character-label>Term dictionaries also work when they contain a single-kanji entry. A group shows each of its dictionaries with an entry as its own tab, in group order. To use a dictionary for clicked kanji only, turn that on in its Details under <a href="#dictionaries">Dictionaries</a>.</span>
                   </label>
                 </div>
               </fieldset>
@@ -1075,11 +1077,11 @@
                   <span>Show pitch accent graph</span>
                   <input id="opt-pitch-graph" type="checkbox" />
                 </label>
-                <label class="lookup-enable" data-design-setting="pitchAccentLongEi" data-requires="pitchAccent">
-                  <span>Show <span lang="ja">えい</span> as a long vowel</span>
-                  <input id="opt-pitch-long-ei" type="checkbox" aria-describedby="opt-pitch-long-ei-hint" />
+                <label class="lookup-enable" data-design-setting="deduplicatePitchAccents" data-requires="pitchAccent">
+                  <span>Hide repeated pitch accents</span>
+                  <input id="opt-pitch-dedupe" type="checkbox" aria-describedby="opt-pitch-dedupe-hint" />
                 </label>
-                <p class="field-hint" id="opt-pitch-long-ei-hint" data-design-setting="pitchAccentLongEi" data-requires="pitchAccent">Writes <span lang="ja">せんせい</span> as <span lang="ja">せんせー</span> in the pitch accent text, the way it is usually said. The reading beside the word stays <span lang="ja">せんせい</span>.</p>
+                <p class="field-hint" id="opt-pitch-dedupe-hint" data-design-setting="deduplicatePitchAccents" data-requires="pitchAccent">Shows each pitch accent once, under the first dictionary that gives it. A dictionary that only repeats earlier ones is left out.</p>
               </fieldset>
               <fieldset class="lookup-group" data-design-group>
                 <legend>Tags</legend>
@@ -1211,19 +1213,21 @@
               </div>
             </div>
             <section class="design-sample" aria-labelledby="design-preview-heading">
-              <div class="preview-heading">
-                <h2 id="design-preview-heading">Live preview</h2>
-                <label class="preview-size-label">View
-                  <select id="preview-size">
-                    <option value="fit">Scale to fit</option>
-                    <option value="actual">Actual size</option>
-                  </select>
-                </label>
-              </div>
-              <p class="field-hint">Try your popup over a game scene. These are sample entries; click a kanji to try its view. Notes are not saved.</p>
-              <div class="preview-viewport" id="preview-viewport">
-                <div id="preview-canvas"></div>
-              </div>
+              <details id="design-preview-disclosure" open>
+                <summary id="design-preview-heading">Live preview</summary>
+                <div class="preview-heading">
+                  <p class="field-hint">Try your popup over a game scene. These are sample entries; click a kanji to try its view. Notes are not saved.</p>
+                  <label class="preview-size-label">View
+                    <select id="preview-size">
+                      <option value="fit">Scale to fit</option>
+                      <option value="actual">Actual size</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="preview-viewport" id="preview-viewport">
+                  <div id="preview-canvas"></div>
+                </div>
+              </details>
             </section>
           </div>
         </section>
@@ -1311,6 +1315,18 @@
               <input id="opt-smaller-anki-cards" type="checkbox" aria-describedby="smaller-anki-cards-help">
             </label>
             <p id="smaller-anki-cards-help" class="field-hint">Remove dictionary styling and keep the text, line breaks, lists, tables, furigana and images. Links become plain text. Applies to every Template when adding or updating notes.</p>
+          </fieldset>
+          <fieldset class="lookup-group" id="anki-definition-groups">
+            <legend data-search-keywords="monolingual bilingual glossary selection highlight dictionary group">Definition fields</legend>
+            <p class="field-hint">Keep one Anki field monolingual and another bilingual. Each gets the definition you selected text in when its dictionary is in the group, otherwise the first dictionary in the group that has the word. Make groups in <a href="#dictionaries">Dictionaries</a>.</p>
+            <label class="field"><span class="field-label">Monolingual dictionaries</span>
+              <select id="opt-anki-monolingual-group" aria-describedby="anki-monolingual-group-help"></select>
+              <span class="field-hint" id="anki-monolingual-group-help"></span>
+            </label>
+            <label class="field"><span class="field-label">Bilingual dictionaries</span>
+              <select id="opt-anki-bilingual-group" aria-describedby="anki-bilingual-group-help"></select>
+              <span class="field-hint" id="anki-bilingual-group-help"></span>
+            </label>
           </fieldset>
           <fieldset class="lookup-group" id="video-mining-settings">
             <legend data-search-keywords="youtube netflix captions subtitles sentence audio gif">Video mining</legend>
@@ -1413,7 +1429,11 @@
             </div>
             <div class="anki-mapping-columns" aria-hidden="true"><span>Field name</span><span>Markers &amp; text</span><span>On overwrite</span></div>
             <div id="anki-templates" class="anki-templates"></div>
-            <details class="anki-marker-reference"><summary>Dictionary-specific markers</summary><p class="field-hint">Replace <code>DICTIONARY</code> in <code>{single-glossary-DICTIONARY}</code>, <code>{single-frequency-DICTIONARY}</code> or <code>{single-frequency-number-DICTIONARY}</code> with the dictionary marker shown in its Details. Single-glossary variants also support <code>-brief</code>, <code>-no-dictionary</code>, <code>-plain</code> and <code>-plain-no-dictionary</code>. Empty, colliding or shadowed names can use <code>{single-glossary-id--PACKAGE-ID}</code>, where <code>PACKAGE-ID</code> is the dictionary's 32-character lowercase hexadecimal ID.</p></details>
+            <details class="anki-marker-reference"><summary>Dictionary-specific markers</summary>
+              <p class="field-hint">Each field's marker list ends with your installed dictionaries that have definitions or frequencies. Type part of a dictionary's name to find it. Its marker is also in its Details under Dictionaries, to copy into another app.</p>
+              <p class="field-hint">Add <code>-brief</code>, <code>-no-dictionary</code>, <code>-plain</code> or <code>-plain-no-dictionary</code> to the end of a definitions marker to change what it writes. To pick one from the list, type it after the dictionary's name.</p>
+              <p class="field-hint">Markers made from a dictionary's title or Display name also work. Write spaces as hyphens and leave out other punctuation: <code>言ノ果テ ことば</code> is <code>{single-glossary-言ノ果テ-ことば}</code>. These stop working when that name changes; a marker with the package ID, <code>{single-glossary-id--…}</code>, does not.</p>
+            </details>
           </section>
         </section>
         <section class="card" id="keybinds" aria-labelledby="keybinds-heading" hidden>
@@ -1450,7 +1470,7 @@
             <p class="hint">Use one Hachidori from all your browsers, on this computer and on your other computers. Anki carries the connection.</p>
           </div>
           <output id="sharing-status" class="operational-status" aria-live="polite" aria-atomic="true"></output>
-          <p id="sharing-overlay-preferences" class="section-note" hidden>Lookup activation, source highlighting and popup size/layout are saved locally for this overlay while linked. Other settings are saved on the shared Hachidori.</p>
+          <p id="sharing-overlay-preferences" class="section-note" hidden>Lookup activation and source highlighting are saved locally for this overlay while linked. Popup size and layout follow the shared Hachidori until you change them here. Other settings are saved on the shared Hachidori.</p>
           <fieldset class="lookup-group" id="sharing-host">
             <legend>Share this Hachidori</legend>
             <p class="field-hint">Your other browsers then use this Hachidori’s dictionaries, personal entries, lookup counts and settings instead of their own. Anki carries the connection: install the Hachidori Relay add-on once and keep Anki open.</p>
@@ -1523,6 +1543,13 @@
                 <button id="settings-export" class="ghost" type="button">Export settings</button>
                 <label class="file-button"><span>Import settings</span><input id="settings-file" type="file" accept=".json,application/json"></label>
               </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-text">
+                <h2>Yomitan dictionary collection</h2>
+                <p class="field-hint">Saves every imported dictionary, without your personal dictionary or settings, as one file for Yomitan’s Import Dictionary Collection. Yomitan replaces its own dictionaries with it. The file can be many times larger than a backup. To bring in a collection from Yomitan, choose its file in <a href="#add-dictionaries">Add dictionaries</a>.</p>
+              </div>
+              <button id="collection-export" class="ghost" type="button">Export collection</button>
             </div>
           </div>
           <fieldset id="automatic-backups" class="lookup-group">
@@ -1642,7 +1669,7 @@
           <fieldset class="lookup-group" id="debug-info-settings">
             <legend data-search-keywords="debug diagnostics bug report troubleshooting support logs version">Troubleshooting</legend>
             <div class="setting-row">
-              <p class="field-hint" id="debug-info-help">Downloads a JSON file to attach to a bug report: the Hachidori version and install, browser and system including AV1 encoding support, engine status and memory use, installed dictionaries, Anki and sharing status, MCP support, every setting, language profiles, their effective settings and language rules, the custom buttons each language’s popup shows, themes, Custom CSS, userscript source and registration, what Hachidori stores in this browser, and its debug log. The log keeps warnings, errors and failed requests from this and earlier sessions, the errors Hachidori showed you and, by name only, the buttons and settings you used before them. Your AnkiConnect API key and other credentials are removed, Japanese and other non-Latin study text in the log is replaced with language markers, and your personal dictionary entries, known and ignored words, lookup history and Anki notes are left out.</p>
+              <p class="field-hint" id="debug-info-help">Downloads a JSON file to attach to a bug report: the Hachidori version and install, browser and system including AV1 encoding support, engine status and memory use, installed dictionaries, Anki and sharing status, MCP support, every setting, language profiles, their effective settings and language rules, the custom buttons each language’s popup shows, whether the dictionary groups chosen for Anki definition fields exist, themes, Custom CSS, userscript source and registration, what Hachidori stores in this browser, and its debug log. The log keeps warnings, errors and failed requests from this and earlier sessions, the errors Hachidori showed you and, by name only, the buttons and settings you used before them. Your AnkiConnect API key and other credentials are removed, Japanese and other non-Latin study text in the log is replaced with language markers, and your personal dictionary entries, known and ignored words, lookup history and Anki notes are left out.</p>
               <div class="options-actions">
                 <button type="button" class="ghost" id="debug-info-download" aria-describedby="debug-info-help">Get debug info</button>
                 <output class="custom-dictionary-status" id="debug-info-status" aria-live="polite"></output>
@@ -1823,6 +1850,7 @@
           <span class="dict-canonical"></span>
           <div class="dict-badges" aria-label="Dictionary entry counts"></div>
           <span class="dict-pinned" hidden>Always enabled · first</span>
+          <span class="dict-kanji-click-note" hidden><span class="dict-kanji-click-state"></span> <a href="#design" hidden>Choose the clicked-kanji dictionary in Design</a></span>
           <span class="dict-update-status"></span>
         </div>
         <div class="dict-quick-actions">
@@ -1839,6 +1867,7 @@
           <summary class="dict-details-toggle">Details</summary>
           <div class="dict-footer">
             <span class="dict-metadata"></span>
+            <div class="dict-markers" hidden></div>
             <span class="dict-memory">In memory: —</span>
             <div class="dict-schedule" hidden>
               <label>
@@ -1853,6 +1882,13 @@
                 </select>
               </label>
               <span class="dict-next-check"></span>
+            </div>
+            <div class="dict-kanji-click" data-requires="characterView">
+              <label>
+                <input type="checkbox" class="dict-kanji-click-only" />
+                <span class="cell-label">Only show for clicked kanji</span>
+              </label>
+              <span class="dict-kanji-click-hint"></span>
             </div>
             <label class="dict-alias">
               <span class="cell-label">Display name</span>

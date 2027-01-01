@@ -279,12 +279,19 @@ test("| fallback pipelines prioritize explicitly picked dictionaries without aff
   const templates = {
     Definition: { value: "{single-glossary-한국어기초사전-영어|single-glossary-naver-ko-en-en-ko}" },
     Hanja: { value: "{single-glossary-hanja-dictionary}" },
+    Selected: { value: "{glossary-selection}" },
+    Bilingual: { value: "{bilingual-definition}" },
   };
-  const fields = await buildAnkiFields(request, templates, {
-    definition: async ({ dictionary }) => `[${dictionary}]`,
-  });
-  // Naver was explicitly picked, so it wins the Definition | pipeline over untouched krdict!
+  const fields = await buildAnkiFields(
+    { ...request, definitionGroups: { bilingual: ["한국어기초사전 영어", "Naver KO-EN ｜ EN-KO"] } },
+    templates,
+    { definition: async ({ dictionary }) => `[${dictionary}]` },
+  );
+  // Naver was explicitly picked, so it wins the Definition | pipeline, {glossary-selection},
+  // and {bilingual-definition} over untouched krdict!
   assert.equal(fields.Definition, "[Naver KO-EN ｜ EN-KO]");
+  assert.equal(fields.Selected, "[Naver KO-EN ｜ EN-KO]");
+  assert.equal(fields.Bilingual, "[Naver KO-EN ｜ EN-KO]");
   // Separate Hanja field stays intact!
   assert.equal(fields.Hanja, "[Hanja Dictionary]");
 

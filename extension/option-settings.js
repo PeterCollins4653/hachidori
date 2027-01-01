@@ -21,7 +21,7 @@ import {
   scriptStoreController, updateKeybindSettings, updateWordHighlightSettings, userScriptController, WORD_HIGHLIGHT_SWITCHES,
   WORKER_TARGET,
 } from "./settings.js";
-import { dictionaries, dictionaryLabel, dictionaryState } from "./library-settings.js";
+import { dictionaries, dictionaryLabel, dictionaryState, renderKanjiClickOnlyRows } from "./library-settings.js";
 import {
   attachDefinitionBlurHandlers, renderDefinitionBlurControls, renderDefinitionBlurFrequencyChoices,
 } from "./lookup-stats-settings.js";
@@ -117,7 +117,7 @@ function selectionFromValue(value) {
 }
 
 function isAvailableFrequencyDictionary(dictionary) {
-  return dictionary.enabled !== false && hasCapability(dictionary, "freq");
+  return dictionary.enabled !== false && dictionary.kanjiClickOnly !== true && hasCapability(dictionary, "freq");
 }
 
 function selectedFrequencyDictionary(title = options.frequencyDictionary) {
@@ -310,6 +310,32 @@ function renderPopupImageSources() {
   }
   if (!available) addSource(source, `${source.title || source.id} (unavailable)`);
   select.value = previous;
+}
+
+// Anki → Definition fields: the dictionary groups {monolingual-definition} and
+// {bilingual-definition} choose from, each with the order its dictionaries are tried in.
+const DEFINITION_GROUP_FIELDS = [["monolingual", "ankiMonolingualGroup"], ["bilingual", "ankiBilingualGroup"]];
+function renderDefinitionGroups() {
+  const { groups } = dictionaryState;
+  for (const [kind, key] of DEFINITION_GROUP_FIELDS) {
+    const select = element(`opt-anki-${kind}-group`);
+    const group = groups.find(candidate => candidate.id === options[key]);
+    const names = (group?.dictionaryIds ?? []).map(id => dictionaries.find(dictionary => dictionary.id === id))
+      .filter(dictionary => dictionary && dictionary.enabled !== false).map(dictionaryLabel);
+    const hint = element(`anki-${kind}-group-help`);
+    hint.replaceChildren("Fills ", Object.assign(document.createElement("code"), { textContent: `{${kind}-definition}` }),
+      group ? ` from ${names.join(", then ") || "no enabled dictionary"}.` : ".");
+    if (select === document.activeElement) continue;
+    select.replaceChildren(new Option(groups.length ? "None" : "No dictionary groups yet", ""),
+      ...groups.map(candidate => new Option(candidate.name, candidate.id)));
+    if (options[key] && !group) select.add(new Option("Removed group", options[key]));
+    select.value = options[key];
+  }
+}
+
+function renderPopupColumnsHint() {
+  element("popup-columns-hint").textContent = options.popupColumns === 1 ? "Shows definitions in one column."
+    : `Shows definition cards side by side, in up to ${options.popupColumns} columns.`;
 }
 
 function renderFrequencyOrder() {
@@ -571,12 +597,15 @@ function renderOptions() {
   if (imageHoverPreview !== document.activeElement) imageHoverPreview.value = options.imageHoverPreview;
   const glossaryLayout = element("opt-glossary-layout");
   if (glossaryLayout !== document.activeElement) glossaryLayout.value = options.glossaryLayoutMode;
+  renderPopupColumnsHint();
   renderActivationControls();
   renderFrequencyOrder();
   renderKanjiChoices();
+  renderKanjiClickOnlyRows();
   renderFrequencyChoices();
   renderCompactSummaryControls();
   renderPopupImageSources();
+  renderDefinitionGroups();
   renderMetadataControls();
   renderWordHighlightControls();
   renderExperimentalSettings();
@@ -595,6 +624,7 @@ function attachOptionHandlers() {
     input.addEventListener("change", () => {
       options[field.key] = clampOption(field.key, input.value);
       input.value = String(options[field.key]);
+      if (field.key === "popupColumns") renderPopupColumnsHint();
       writeOptions();
     });
   }
@@ -690,6 +720,13 @@ function attachOptionHandlers() {
     options.smallerAnkiCards = event.target.checked;
     writeOptions();
   });
+  for (const [kind, key] of DEFINITION_GROUP_FIELDS) {
+    element(`opt-anki-${kind}-group`).addEventListener("change", (event) => {
+      options[key] = event.target.value;
+      renderDefinitionGroups();
+      writeOptions();
+    });
+  }
   element("opt-youtube-mining").addEventListener("change", (event) => {
     options.youtubeMining = event.target.checked;
     writeOptions();
@@ -831,6 +868,7 @@ function attachOptionHandlers() {
       if (event.target.id === "opt-frequency-dictionary") renderFrequencyChoices();
       if (event.target.id === "opt-blur-frequency-dictionary") renderDefinitionBlurFrequencyChoices();
       if (event.target.id === "opt-image-source") renderPopupImageSources();
+      if (event.target.closest("#anki-definition-groups")) renderDefinitionGroups();
       if (event.target.id === "opt-kanji-dictionary") renderKanjiChoices();
       if (event.target.id === "opt-pitch-dictionary" || event.target.id === "opt-pitch-furigana-style") renderMetadataControls();
       if (event.target.closest("#definition-blur-settings")) {

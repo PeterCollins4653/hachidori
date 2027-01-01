@@ -100,7 +100,8 @@ stores it as `rank-based` when its values are ranks (#684).
   breaks before it becomes the Anki sentence, the Note prefill and the `%s`
   of a custom link.
 - **Anki.** `anki.js` is the AnkiConnect gateway and `anki-setup.js`
-  recognises an existing mining setup. `anki-templates.js`, `anki-values.js`,
+  recognises an existing mining setup. `anki-dictionary-markers.js` names one
+  dictionary in a marker, for mining and Settings. `anki-templates.js`, `anki-values.js`,
   `anki-glossary.js`, `anki-pitch.js`, `anki-resources.js` and `anki-audio.js` build the note
   fields and media; the rich glossary fields carry Yomitan's structured-content
   class rules inline. While Anki → Smaller Anki cards is on,
@@ -134,6 +135,8 @@ stores it as `rank-based` when its values are ranks (#684).
   17.2), `backup-automatic.js` the two-record daily
   retention, cadence and age rules, `backup-downloads.js` the pending downloads,
   and `backup-settings.js` the manual and automatic restore controls.
+  `yomitan-collection.js` and `yomitan-collection-export.js` read and write
+  [Yomitan's dictionary collection file](../docs/yomitan-collection.md).
   `japanese-view.js` builds the Japanese view of records with profiles
   (17.1), which backups, older linked browsers and the relay's dictionary
   download read; `language-names.js` names languages in their messages, also

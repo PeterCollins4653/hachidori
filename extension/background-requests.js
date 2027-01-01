@@ -611,7 +611,7 @@ const WORKER_HANDLERS = {
     if (sender.id !== chrome.runtime.id || sender.url?.split(/[?#]/u)[0] !== chrome.runtime.getURL("settings.html")) {
       throw new Error("Backup downloads are available only from Hachidori Settings.");
     }
-    return getBackupDownloads().download();
+    return getBackupDownloads().download(message.format);
   },
   async hd_backup_base_read() {
     const stored = await chrome.storage.local.get([
@@ -1208,6 +1208,13 @@ function getAnkiMining() {
         const { state } = await readDictionaryStorage();
         return (hasDictionaryProfiles(state) ? projectDictionaryState(state, profileId ?? JAPANESE_PROFILE_ID)?.dictionaries
           : state?.dictionaries) ?? [];
+      },
+      readGroups: async profileId => {
+        const { state } = await readDictionaryStorage();
+        const view = projectDictionaryState(state, profileId ?? JAPANESE_PROFILE_ID);
+        const titles = new Map((view?.dictionaries ?? []).filter(item => item.enabled !== false).map(item => [item.id, item.title]));
+        return (view?.groups ?? []).map(group => ({ id: group.id,
+          dictionaries: group.dictionaryIds.flatMap(id => (titles.has(id) ? [titles.get(id)] : [])) }));
       },
       engine: fields => send(TARGET, fields), offscreen: fields => send("hachidori-anki-render", fields),
     });

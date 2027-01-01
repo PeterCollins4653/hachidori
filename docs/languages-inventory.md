@@ -46,6 +46,8 @@ requires, or the pack field that replaces a hard-coded Japanese value.
 | `audioAutoplay` (false) | Audio | None | P |
 | `anki` (url, apiKey, templates) | Anki | Template fields include reading/pitch; presets are Japanese note types | url, apiKey G; templates P (12) |
 | `smallerAnkiCards` (false) | Anki | Help mentions furigana | G |
+| `ankiMonolingualGroup` ("") | Anki → Definition fields | Group reference | P |
+| `ankiBilingualGroup` ("") | Anki → Definition fields | Group reference | P |
 | `youtubeMining` (true) | Anki → Video mining → YouTube mining | None | G; captions take their track's language (8.5) |
 | `experimental` (flags) | Advanced → Experimental | Netflix flag text says Japanese subtitles | G; Netflix uses pack `bcp47` (8.5); `multipleLanguages` reveals Advanced → Languages and, off, makes lookups Japanese (16.3) |
 | `popupWidthPx` (560) | Design | None | P; how a profile is read ([profiles.md](profiles.md) 7) |
@@ -95,7 +97,7 @@ requires, or the pack field that replaces a hard-coded Japanese value.
 | `showPitchAccentText` (true) | Design | Downstep text over kana | P; requires `pitchAccent`, neutral false |
 | `showPitchAccentPosition` (true) | Design | Downstep number | P; requires `pitchAccent`, neutral false |
 | `showPitchAccentGraph` (false) | Design | Mora graph | P; requires `pitchAccent`, neutral false |
-| `pitchAccentLongEi` (false) | Design → Show えい as a long vowel | Kana: an い after an え-row mora | P; requires `pitchAccent`, neutral false |
+| `deduplicatePitchAccents` (true) | Design → Hide repeated pitch accents | Kana and downstep of each accent | P; requires `pitchAccent`, neutral false |
 | `showPitchAccentColors` (false) | Design | jp-mining-note pitch colours | P; requires `pitchAccent`, neutral false |
 | `hidePopupGrammarTags` (true) | Design → Show grammar tags | Tag vocabulary of the dictionaries | P |
 | `kanjiClickDictionary` ("") | Design → Clicked-kanji dictionary | Han characters open the kanji view | P; requires `characterView`, neutral ""; label from pack |

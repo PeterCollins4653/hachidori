@@ -267,8 +267,23 @@ export function createAnkiDefinitionRenderer(document, request, filenameFor,
     return { root, list, rtlRules, mixed };
   }
 
+  // One item per term-bank row, as Yomitan's {glossary} template emits: note
+  // types page by li[data-dictionary] and pad any nested list (#359).
+  function appendPages(list, selected, { brief, noDictionary, pending, rtlRules, mixed }) {
+    for (const [name, glossaries] of selected) {
+      for (const glossary of glossaries) {
+        const page = inert.createElement("li");
+        page.dataset.dictionary = name;
+        if (mixed) page.dir = directionOf(name);
+        page.append(entry(glossary, brief, noDictionary, pending, rtlRules));
+        list.append(page);
+      }
+    }
+  }
+
   const pickedDictionaries = new Set(Array.isArray(request.pickedDictionaries) ? request.pickedDictionaries : []);
-  return async ({ dictionary, firstOnly = false, brief = false, noDictionary = false, plain = false }) => {
+  // `passage` is the popup's selected text, bold in the field ({glossary-selection}).
+  return async ({ dictionary, firstOnly = false, brief = false, noDictionary = false, plain = false, passage = null }) => {
     let selected = [...groups].filter(([name]) => dictionary === undefined || name === dictionary);
     if (firstOnly) {
       const picked = pickedDictionaries.size > 0
@@ -280,18 +295,9 @@ export function createAnkiDefinitionRenderer(document, request, filenameFor,
     if (plain) return plainDefinition(selected, noDictionary);
     const pending = [];
     const { root, list, rtlRules, mixed } = glossaryRoot(selected.map(([name]) => name));
-    // One item per term-bank row, as Yomitan's {glossary} template emits: note
-    // types page by li[data-dictionary] and pad any nested list (#359).
-    for (const [name, glossaries] of selected) {
-      for (const glossary of glossaries) {
-        const page = inert.createElement("li");
-        page.dataset.dictionary = name;
-        if (mixed) page.dir = directionOf(name);
-        page.append(entry(glossary, brief, noDictionary, pending, rtlRules));
-        list.append(page);
-      }
-    }
+    appendPages(list, selected, { brief, noDictionary, pending, rtlRules, mixed });
     root.append(list);
+    if (passage) globalThis.HDGlossary.boldGlossaryPassage(list.querySelectorAll(".gsm-hoshidicts-glossary-content"), passage);
     appendStyles(root, selected);
     if (compactGlossaries) {
       const style = inert.createElement("style");

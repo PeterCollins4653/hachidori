@@ -259,6 +259,28 @@
     });
   }
 
+  // The first mora of each accent phrase after the first.
+  function accentPhraseStarts(positions) {
+    return new Set(accentPhrases(positions)?.slice(1).map(({ start }) => start));
+  }
+
+  // ・ between accent phrases, as NHK writes ハン・エイキューテキ (#840). It is
+  // not a mora, so it has no position, level or line.
+  function createAccentPhraseSeparator(documentRef) {
+    const separator = documentRef.createElement("span");
+    separator.className = "pronunciation-accent-phrase-separator";
+    separator.textContent = "・";
+    return separator;
+  }
+
+  // The mark of a long vowel that is optional (#828).
+  function markOptionalLong(documentRef, mora) {
+    mora.dataset.optionalLong = "true";
+    const indicator = documentRef.createElement("span");
+    indicator.className = "pronunciation-optional-long-indicator";
+    mora.appendChild(indicator);
+  }
+
   // A pattern as one level per mora and then the particle's: an accent-phrase
   // pattern's particle is high after a final "-" and low otherwise.
   function pitchAccentLevels(positions) {
@@ -268,16 +290,16 @@
   }
 
   // A downstep within the word, or a pattern giving each mora's level and
-  // optionally the following particle's. moraCount null accepts any length.
+  // optionally the following particle's.
   function isPitchForMorae(positions, moraCount) {
     if (typeof positions === "string") {
       if (accentPhrases(positions) !== null) {
-        return moraCount === null || pitchAccentLevels(positions).length === moraCount + 1;
+        return pitchAccentLevels(positions).length === moraCount + 1;
       }
       return /^[HL]+$/u.test(positions)
-        && (moraCount === null || (positions.length >= moraCount && positions.length <= moraCount + 1));
+        && positions.length >= moraCount && positions.length <= moraCount + 1;
     }
-    return Number.isInteger(positions) && positions >= 0 && (moraCount === null || positions <= moraCount);
+    return Number.isInteger(positions) && positions >= 0 && positions <= moraCount;
   }
 
   function buildPitchAccentMorae(reading, positions) {
@@ -352,14 +374,29 @@
   // after a space: 症候群 しょうこうぐん "LHHLLL ショーコーグン", or with its
   // downstep number "3 ショーコーグン". The engine keeps only the keys of a
   // pitch it knows and hands this string over whole, so the kana travel in
-  // it. The pitch list writes them in place of the reading, and the position
-  // counts their morae.
+  // it. The pitch list and the headword's pitch write them in place of the
+  // reading, and the position counts their morae. "(ー)" in them is a long vowel
+  // that is optional (#828): 先生 "3 センセ(ー)" is said センセー or センセイ.
+  // optionalLong counts those morae from 1, as nasal and devoice do.
   function pitchAccentParts(pitch) {
     const pattern = typeof pitch?.pattern === "string" ? pitch.pattern : "";
-    if (pattern === "") return { positions: pitch?.position, pronunciation: "" };
-    const [, positions, pronunciation] = /^(\S+)\s+(\S.*)$/u.exec(pattern) ?? [null, pattern, ""];
+    if (pattern === "") return { positions: pitch?.position, pronunciation: "", optionalLong: [] };
+    const [, positions, kana] = /^(\S+)\s+(\S.*)$/u.exec(pattern) ?? [null, pattern, ""];
+    const optionalLong = [];
+    let pronunciation = "";
+    kana.trimEnd().split("(ー)").forEach((part, index) => {
+      if (index > 0) {
+        pronunciation += "ー";
+        optionalLong.push(splitPitchAccentMorae(pronunciation).length);
+      }
+      pronunciation += part;
+    });
     return { positions: pronunciation !== "" && /^\d+$/u.test(positions) ? Number(positions) : positions,
-      pronunciation: pronunciation.trimEnd() };
+      pronunciation, optionalLong };
+  }
+
+  function pitchAccentOptionalLong(pitch) {
+    return pitchAccentParts(pitch).optionalLong;
   }
 
   // The kana a pitch is written in: its own pronunciation, else the reading.
@@ -373,18 +410,6 @@
     const positions = pitchAccentPositions(pitch);
     if (typeof positions !== "string") return String(positions);
     return accentPhraseDownsteps(positions)?.join("-") ?? String(getDownstepPositions(positions));
-  }
-
-  // Design → Show えい as a long vowel (#810): せんせい is usually said
-  // センセー, so an い mora straight after an え-row mora, or after one ending
-  // in a small ぇ, is written ー. An い that starts an accent phrase belongs to
-  // another word and stays; no other word boundary is known here, so 毛糸
-  // けいと lengthens too.
-  const E_ROW_MORA = /[えけげせぜてでねへべぺめれぇエケゲセゼテデネヘベペメレェ]$/u;
-  function lengthenEiMorae(morae, positions) {
-    const phraseStarts = new Set(accentPhrases(positions)?.map(({ start }) => start));
-    return morae.map((mora, index) => (mora === "い" || mora === "イ") && index > 0 && !phraseStarts.has(index)
-      && E_ROW_MORA.test(morae[index - 1]) ? "ー" : mora);
   }
 
   // The endings of the dictionary forms Yomitan's japanese-transforms.js
@@ -415,19 +440,50 @@
   // has several and does not say where the next one starts, 二十四時間
   // に＼じゅう・よじ＼かん (atamadaka, then nakadaka) and 十人十色 じゅ＼うにん・と＼いろ
   // (atamadaka twice) both being HLLLHLL, or it is a pitch no group describes.
-  // A kana term is written as its reading. The popup and
-  // {pitch-accent-categories} share it.
-  function pitchAccentCategory(reading, pitch, wordClasses = [], expression = reading) {
-    const position = Number(pitchAccentDownstep(pitch).split(",")[0]);
+  // A kana term is written as its reading.
+  function accentPhraseCategory(position, levels, countMorae, wordClasses, expression) {
     if (position === 0) return "heiban";
     if (Number.isNaN(position) || position < 0) return null;
-    const positions = pitchAccentPositions(pitch);
-    if (typeof positions === "string" && positions.includes("H", position)) return null;
+    if (typeof levels === "string" && levels.includes("H", position)) return null;
     const classes = new Set(wordClasses);
     if (!(classes.has("vs") && classes.has("n"))
       && DICTIONARY_FORM_ENDINGS.some(([rule, ending]) => classes.has(rule) && ending.test(expression))) return "kifuku";
     if (position === 1) return "atamadaka";
-    return position >= splitPitchAccentMorae(pitchAccentKana(reading, pitch)).length ? "odaka" : "nakadaka";
+    return position >= countMorae() ? "odaka" : "nakadaka";
+  }
+
+  // The category of each accent phrase (#830): one, unless the pitch is in
+  // accent-phrase notation, which says where each phrase starts. The word class
+  // is its last phrase's: 我を張る is 我を and the verb 張る.
+  function pitchAccentCategories(reading, pitch, wordClasses = [], expression = reading) {
+    const positions = pitchAccentPositions(pitch);
+    const phrases = accentPhrases(positions);
+    if (phrases === null) {
+      return [accentPhraseCategory(Number(pitchAccentDownstep(pitch).split(",")[0]), positions,
+        () => splitPitchAccentMorae(pitchAccentKana(reading, pitch)).length, wordClasses, expression)];
+    }
+    const downsteps = accentPhraseDownsteps(positions);
+    return phrases.map(({ levels }, index) => accentPhraseCategory(downsteps[index], levels, () => levels.length,
+      index === phrases.length - 1 ? wordClasses : [], expression));
+  }
+
+  // The one category of the whole word, or null where its accent phrases
+  // differ. The popup and {pitch-accent-categories} share it.
+  const sharedPitchCategory = (categories) =>
+    categories.every((category) => category === categories[0]) ? categories[0] : null;
+  function pitchAccentCategory(reading, pitch, wordClasses, expression) {
+    return sharedPitchCategory(pitchAccentCategories(reading, pitch, wordClasses, expression));
+  }
+
+  // Each mora's category where the accent phrases differ in theirs; empty
+  // where sharedPitchCategory answers for the whole word.
+  function moraPitchCategories(positions, categories) {
+    if (categories.every((category) => category === categories[0])) return [];
+    return accentPhrases(positions).flatMap(({ levels }, index) => Array.from(levels, () => categories[index]));
+  }
+
+  function setPitchCategory(node, category) {
+    if (category) node.dataset.pitchCategory = category;
   }
 
   // Yomitan's getFrequencyNumbers and getFrequencyHarmonic/-Average
@@ -484,13 +540,15 @@
 
   // Yomitan's PronunciationGenerator (ext/js/display/pronunciation-generator.js
   // at 67db60d): the overlined text with its downstep hook and nasal and
-  // devoice marks, the [n] notation and the SVG graph.
-  function createPronunciationText(documentRef, morae, pitchPositions, nasalPositions, devoicePositions) {
+  // devoice marks, the [n] notation and the SVG graph. The optional long vowel's
+  // mark is Hachidori's (#828). `categories` is moraPitchCategories.
+  function createPronunciationText(documentRef, morae, pitchPositions, nasalPositions, devoicePositions,
+    categories = [], optionalLongPositions = []) {
     const nasalPositionsSet = nasalPositions.length > 0 ? new Set(nasalPositions) : null;
     const devoicePositionsSet = devoicePositions.length > 0 ? new Set(devoicePositions) : null;
     const container = documentRef.createElement("span");
     container.className = "pronunciation-text";
-    const phraseStarts = new Set(accentPhrases(pitchPositions)?.slice(1).map(({ start }) => start));
+    const phraseStarts = accentPhraseStarts(pitchPositions);
     for (let index = 0; index < morae.length; index += 1) {
       const next = index + 1;
       const mora = morae[index];
@@ -499,14 +557,10 @@
       mora1.dataset.position = `${index}`;
       mora1.dataset.pitch = isMoraPitchHigh(index, pitchPositions) ? "high" : "low";
       mora1.dataset.pitchNext = isNextMoraPitchHigh(index, pitchPositions) ? "high" : "low";
+      setPitchCategory(mora1, categories[index]);
       if (phraseStarts.has(index)) {
         mora1.dataset.accentPhraseStart = "true";
-        // ・ between accent phrases, as NHK writes ハン・エイキューテキ (#840).
-        // It is not a mora, so it has no position, level or line.
-        const separator = documentRef.createElement("span");
-        separator.className = "pronunciation-accent-phrase-separator";
-        separator.textContent = "・";
-        container.appendChild(separator);
+        container.appendChild(createAccentPhraseSeparator(documentRef));
       }
 
       const characterNodes = [];
@@ -524,6 +578,7 @@
         indicator.className = "pronunciation-devoice-indicator";
         mora1.appendChild(indicator);
       }
+      if (optionalLongPositions.includes(next)) markOptionalLong(documentRef, mora1);
       if (nasalPositionsSet !== null && nasalPositionsSet.has(next) && characterNodes.length > 0) {
         mora1.dataset.nasal = "true";
         const group = documentRef.createElement("span");
@@ -555,7 +610,7 @@
     return container;
   }
 
-  function createPronunciationGraph(documentRef, morae, pitchPositions) {
+  function createPronunciationGraph(documentRef, morae, pitchPositions, categories = []) {
     const count = morae.length;
     const svgns = "http://www.w3.org/2000/svg";
     const svg = documentRef.createElementNS(svgns, "svg");
@@ -565,38 +620,46 @@
     svg.setAttribute("viewBox", `0 0 ${50 * (count + 1)} 100`);
     if (count <= 0) return svg;
 
-    const path1 = documentRef.createElementNS(svgns, "path");
-    svg.appendChild(path1);
+    // A line joins the morae of each accent phrase; the next phrase starts
+    // its own. A pattern may be longer than the kana.
+    const phraseStarts = accentPhrases(pitchPositions)?.map(({ start }) => start)
+      .filter((start) => start < count) ?? [0];
+    const lines = phraseStarts.map((start) => {
+      const line = documentRef.createElementNS(svgns, "path");
+      setPitchCategory(line, categories[start]);
+      svg.appendChild(line);
+      return line;
+    });
     const path2 = documentRef.createElementNS(svgns, "path");
+    setPitchCategory(path2, categories[count - 1]);
     svg.appendChild(path2);
-    const circle = (className, x, y, radius) => {
+    const circle = (className, x, y, radius, category) => {
       const node = documentRef.createElementNS(svgns, "circle");
       node.setAttribute("class", className);
       node.setAttribute("cx", `${x}`);
       node.setAttribute("cy", `${y}`);
       node.setAttribute("r", radius);
+      setPitchCategory(node, category);
       svg.appendChild(node);
     };
 
-    // A line joins the morae of each accent phrase; the next phrase starts
-    // its own.
-    const phraseStarts = new Set(accentPhrases(pitchPositions)?.slice(1).map(({ start }) => start));
     const pathPoints = [];
     for (let index = 0; index < count; index += 1) {
       const highPitch = isMoraPitchHigh(index, pitchPositions);
       const x = index * 50 + 25;
       const y = highPitch ? 25 : 75;
       if (highPitch && !isNextMoraPitchHigh(index, pitchPositions)) {
-        circle("pronunciation-graph-dot-downstep1", x, y, "15");
-        circle("pronunciation-graph-dot-downstep2", x, y, "5");
+        circle("pronunciation-graph-dot-downstep1", x, y, "15", categories[index]);
+        circle("pronunciation-graph-dot-downstep2", x, y, "5", categories[index]);
       } else {
-        circle("pronunciation-graph-dot", x, y, "15");
+        circle("pronunciation-graph-dot", x, y, "15", categories[index]);
       }
       pathPoints.push(`${x} ${y}`);
     }
-    path1.setAttribute("class", "pronunciation-graph-line");
-    path1.setAttribute("d", pathPoints.map((point, index) =>
-      `${index === 0 || phraseStarts.has(index) ? "M" : "L"}${point}`).join(" "));
+    lines.forEach((line, index) => {
+      line.setAttribute("class", "pronunciation-graph-line");
+      line.setAttribute("d", `M${pathPoints.slice(phraseStarts[index], phraseStarts[index + 1]).join(" L")}`);
+    });
 
     pathPoints.splice(0, count - 1);
     const x = count * 50 + 25;
@@ -605,6 +668,7 @@
     triangle.setAttribute("class", "pronunciation-graph-triangle");
     triangle.setAttribute("d", "M0 13 L15 -13 L-15 -13 Z");
     triangle.setAttribute("transform", `translate(${x},${y})`);
+    setPitchCategory(triangle, categories[count - 1]);
     svg.appendChild(triangle);
     pathPoints.push(`${x} ${y}`);
     path2.setAttribute("class", "pronunciation-graph-line-tail");
@@ -642,17 +706,18 @@
   // "pronunciation": one pitch accent's li.pronunciation. A notation the
   // options hide is not built. data-pronunciation is its `reading [n]` label,
   // and data-pitch-category its accent group from the term's word classes and
-  // expression. longEi writes the text's えい as えー.
+  // expression, on each mora and graph part instead where accent phrases
+  // differ.
   function createPronunciationPitchAccent(documentRef, reading, pitch,
-    { text = true, position = true, graph = false, longEi = false, wordClasses = [], expression = reading } = {}) {
+    { text = true, position = true, graph = false, wordClasses = [], expression = reading } = {}) {
     const positions = pitchAccentPositions(pitch);
-    const kana = splitPitchAccentMorae(pitchAccentKana(reading, pitch));
-    const morae = longEi ? lengthenEiMorae(kana, positions) : kana;
+    const morae = splitPitchAccentMorae(pitchAccentKana(reading, pitch));
     const node = documentRef.createElement("li");
     node.className = "pronunciation";
     node.dataset.pitchAccentDownstepPosition = `${positions}`;
-    const category = pitchAccentCategory(reading, pitch, wordClasses, expression);
-    if (category) node.dataset.pitchCategory = category;
+    const categories = pitchAccentCategories(reading, pitch, wordClasses, expression);
+    const moraCategories = moraPitchCategories(positions, categories);
+    setPitchCategory(node, sharedPitchCategory(categories));
     node.dataset.pronunciationType = "pitch-accent";
     if (pitch.nasal.length > 0) node.dataset.nasalMoraPosition = pitch.nasal.join(" ");
     if (pitch.devoice.length > 0) node.dataset.devoiceMoraPosition = pitch.devoice.join(" ");
@@ -670,7 +735,8 @@
     if (text) {
       const container = child("pronunciation-text-container", representations);
       container.lang = "ja";
-      container.appendChild(createPronunciationText(documentRef, morae, positions, pitch.nasal, pitch.devoice));
+      container.appendChild(createPronunciationText(documentRef, morae, positions, pitch.nasal, pitch.devoice,
+        moraCategories, pitchAccentOptionalLong(pitch)));
     }
     if (position) {
       child("pronunciation-downstep-notation-container", representations)
@@ -678,20 +744,15 @@
     }
     if (graph) {
       child("pronunciation-graph-container", representations)
-        .appendChild(createPronunciationGraph(documentRef, morae, positions));
+        .appendChild(createPronunciationGraph(documentRef, morae, positions, moraCategories));
     }
     return node;
   }
 
-  function selectPitchAccent(
-    pitchGroups,
-    preferredDictionary = null,
-    moraCount = null
-  ) {
+  // The first pitch, from the preferred dictionary on, that fits the kana it is
+  // written in.
+  function selectPitchAccent(pitchGroups, preferredDictionary, reading) {
     const groups = Array.isArray(pitchGroups) ? pitchGroups : [];
-    const maximumPosition = Number.isInteger(moraCount) && moraCount >= 0
-      ? moraCount
-      : null;
     const preferred = typeof preferredDictionary === "string"
       ? preferredDictionary.trim()
       : "";
@@ -706,7 +767,7 @@
         continue;
       }
       for (const pitch of group.pitches) {
-        if (isRecord(pitch) && isPitchForMorae(pitchAccentPositions(pitch), maximumPosition)) {
+        if (isRecord(pitch) && buildPitchAccentMorae(pitchAccentKana(reading, pitch), pitchAccentPositions(pitch))) {
           return {
             dictionary: boundedString(group.dictionary, 4096),
             pitch,
@@ -1200,15 +1261,17 @@
       { text: matched.slice(stem), reading: "" }];
   }
 
-  // The headword's pitch over `text`, its reading or its own kana: a row of
-  // morae with a line over high ones and under low ones and a stroke at each
-  // rise and drop, or with the "overline" style the pitch list's own Yomitan
-  // text. Nasal and devoice marks stay in the list: a nasal mark rewrites the
-  // kana. Null when the pitch does not fit the text's morae.
-  function createPitchContour(documentRef, text, { dictionary, pitch }, style, className) {
+  // The headword's pitch over `text`, the kana the pitch is written in or the
+  // headword's own: a row of morae with a line over high ones and under low
+  // ones and a stroke at each rise and drop, or with the "overline" style the
+  // pitch list's own Yomitan text, with ・ between accent phrases (#829) and
+  // optional long vowels marked. Nasal and devoice marks stay in the list: a
+  // nasal mark rewrites the kana.
+  // `categories` is moraPitchCategories.
+  function createPitchContour(documentRef, text, { dictionary, pitch }, style, className, categories = []) {
     const positions = pitchAccentPositions(pitch);
     const morae = buildPitchAccentMorae(text, positions);
-    if (!morae) return null;
+    const optionalLong = pitchAccentOptionalLong(pitch);
     const downstep = pitchAccentDownstep(pitch);
     const contour = documentRef.createElement("span");
     contour.className = className;
@@ -1217,30 +1280,58 @@
     contour.title = [dictionary, `Pitch accent ${downstep}`].filter(Boolean).join(" · ");
     if (style === "overline") {
       contour.dataset.pitchStyle = "overline";
-      // The morae alone: the headword's reading takes no accent-phrase ・.
-      contour.append(...createPronunciationText(documentRef, morae.map((mora) => mora.text), positions, [], [])
-        .querySelectorAll(".pronunciation-mora"));
+      contour.append(...createPronunciationText(documentRef, morae.map((mora) => mora.text), positions, [], [], categories,
+        optionalLong).children);
       return contour;
     }
-    for (const mora of morae) {
+    const phraseStarts = accentPhraseStarts(positions);
+    for (const [index, mora] of morae.entries()) {
+      if (phraseStarts.has(index)) contour.appendChild(createAccentPhraseSeparator(documentRef));
       const span = documentRef.createElement("span");
       span.className = "gsm-hoshidicts-pitch-mora";
+      setPitchCategory(span, categories[index]);
       span.dataset.pitchLevel = mora.level;
       if (mora.transition) span.dataset.pitchTransition = mora.transition;
       span.textContent = mora.text;
+      if (optionalLong.includes(index + 1)) markOptionalLong(documentRef, span);
       contour.appendChild(span);
     }
     return contour;
   }
 
+  // The furigana segments of a headword whose accent phrases differ in
+  // category, each with the one it is drawn in (#830). Text without furigana
+  // is its own reading, so it is split at each character. A ruby read across
+  // two phrases that differ has no one category and gets none, nor does any
+  // where the pitch's own kana have more or fewer morae than the reading.
+  function pitchCategorySegments(segments, reading, moraCategories) {
+    const morae = splitPitchAccentMorae(reading);
+    if (morae.length !== moraCategories.length) return segments;
+    const categories = morae
+      .flatMap((mora, index) => Array(mora.length).fill(moraCategories[index]));
+    let start = 0;
+    return segments.flatMap((segment) => segment.reading ? [segment]
+      : Array.from(segment.text, (text) => createFuriganaSegment(text, ""))).map((segment) => {
+      const end = start + (segment.reading || segment.text).normalize("NFC").length;
+      const covered = new Set(categories.slice(start, end));
+      start = end;
+      return { ...segment, category: covered.size === 1 ? [...covered][0] : null };
+    });
+  }
+
   // `furigana` is the term's furigana from the engine, if any (termFurigana).
   // The pitch is not drawn in the furigana (#606), which stays as it is with the
   // pitch off, but on the reading after the headword, where Yomitan's "Term
-  // furigana and reading" display puts it. A headword without kanji spelt in
-  // its reading's kana (てくてく, テレビ) carries the pitch on its own kana
-  // instead, with no furigana, as JL marks one. A headword in kanji whose
-  // reading is itself has no reading to show, as in Yomitan
-  // (data-reading-is-same), and no kana to carry the pitch.
+  // furigana and reading" display puts it. That reading is written as the
+  // pitch's dictionary writes it (#829): 先生 センセー, ハン・エイキューテキ. A
+  // headword without kanji spelt in those kana (てくてく, テレビ) carries the
+  // pitch on its own kana instead, with no furigana, as JL marks one; with
+  // other kana or a ・ (ありがとう アリガトー) it stays as it is spelt and the
+  // reading follows it. A headword in kanji whose reading is itself has no
+  // reading to show, as in Yomitan (data-reading-is-same), and no kana to
+  // carry the pitch, unless the pitch has its own. Returns the headword's
+  // pitch category; where its accent phrases differ, each mora and furigana
+  // segment carries its phrase's instead.
   function appendExpressionRuby(
     documentRef,
     parent,
@@ -1271,32 +1362,39 @@
     };
     const pitchReading = reading || expression;
     // The reading's pitch also gives the headword's group, drawn or not.
-    const selectedPitch = selectPitchAccent(
-      pitchOptions.groups,
-      pitchOptions.dictionary,
-      splitPitchAccentMorae(pitchReading).length
-    );
-    const category = selectedPitch
-      ? pitchAccentCategory(pitchReading, selectedPitch.pitch, pitchOptions.wordClasses, expression)
-      : null;
-    const kana = !HAN_CHARACTER_PATTERN.test(expression) && toHiragana(pitchReading) === toHiragana(expression);
-    // The text the pitch is drawn on: a kana headword's own kana, else its own reading.
-    const pitchText = kana ? expression : reading !== expression && reading;
-    const contourClass = kana ? "gsm-hoshidicts-pitch-contour" : "gsm-hoshidicts-pitch-reading gsm-hoshidicts-pitch-contour";
-    const contour = selectedPitch && pitchOptions.enabled !== false && pitchText
-      ? createPitchContour(documentRef, pitchText, selectedPitch, pitchOptions.style, contourClass)
-      : null;
-    if (contour && kana) {
-      parent.appendChild(contour);
-      return category;
+    const selectedPitch = selectPitchAccent(pitchOptions.groups, pitchOptions.dictionary, pitchReading);
+    const categories = selectedPitch
+      ? pitchAccentCategories(pitchReading, selectedPitch.pitch, pitchOptions.wordClasses, expression)
+      : [null];
+    const category = sharedPitchCategory(categories);
+    const moraCategories = moraPitchCategories(pitchAccentPositions(selectedPitch?.pitch), categories);
+    let contour = null;
+    if (selectedPitch && pitchOptions.enabled !== false) {
+      const pitchKana = pitchAccentKana(pitchReading, selectedPitch.pitch);
+      const kanji = HAN_CHARACTER_PATTERN.test(expression);
+      if (!kanji && toHiragana(pitchKana) === toHiragana(expression)
+        && accentPhraseStarts(pitchAccentPositions(selectedPitch.pitch)).size === 0) {
+        parent.appendChild(createPitchContour(documentRef, expression, selectedPitch, pitchOptions.style,
+          "gsm-hoshidicts-pitch-contour"));
+        return category;
+      }
+      if (!kanji || pitchKana !== expression) {
+        contour = createPitchContour(documentRef, pitchKana, selectedPitch, pitchOptions.style,
+          "gsm-hoshidicts-pitch-reading gsm-hoshidicts-pitch-contour", moraCategories);
+      }
     }
 
-    for (const segment of termFurigana({ expression, reading, furigana })) {
+    let segments = termFurigana({ expression, reading, furigana });
+    if (moraCategories.length > 0) segments = pitchCategorySegments(segments, pitchReading, moraCategories);
+    for (const segment of segments) {
       if (!segment.reading) {
-        appendText(parent, segment.text);
+        const target = segment.category ? parent.appendChild(documentRef.createElement("span")) : parent;
+        setPitchCategory(target, segment.category);
+        appendText(target, segment.text);
         continue;
       }
       const ruby = documentRef.createElement("ruby");
+      setPitchCategory(ruby, segment.category);
       appendText(ruby, segment.text);
       const rt = documentRef.createElement("rt");
       rt.textContent = segment.reading;
@@ -2734,8 +2832,60 @@
     return parts.join("").trim();
   }
 
+  // {glossary-selection}: the popup and an Anki field lay the same dictionary
+  // text out differently, so a selected passage is carried as its text without
+  // whitespace and the number of earlier places that text occurs.
+  function glossaryCharacters(contents) {
+    const characters = [];
+    for (const content of contents) {
+      const walker = content.ownerDocument.createTreeWalker(content, 4 /* NodeFilter.SHOW_TEXT */);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        for (let offset = 0; offset < node.length; offset++) {
+          if (node.data[offset].trim()) characters.push({ node, offset });
+        }
+      }
+    }
+    return characters;
+  }
+  function passageStarts(characters, passage) {
+    const text = characters.map(({ node, offset }) => node.data[offset]).join("");
+    const starts = [];
+    for (let start = text.indexOf(passage); start >= 0; start = text.indexOf(passage, start + 1)) starts.push(start);
+    return starts;
+  }
+  // The part of `range` inside these definition elements, or null.
+  function glossaryPassage(range, contents) {
+    const characters = glossaryCharacters(contents);
+    const selected = characters.flatMap(({ node, offset }, index) =>
+      (range.comparePoint(node, offset) === 0 && range.comparePoint(node, offset + 1) === 0 ? [index] : []));
+    if (!selected.length) return null;
+    const text = selected.map(index => characters[index].node.data[characters[index].offset]).join("");
+    return { text, occurrence: passageStarts(characters, text).indexOf(selected[0]) };
+  }
+  // Wraps that passage in <b>; text the definitions do not have is left alone.
+  function boldGlossaryPassage(contents, passage) {
+    const characters = glossaryCharacters(contents);
+    const starts = passageStarts(characters, passage.text);
+    const start = starts[passage.occurrence] ?? starts[0];
+    if (start === undefined) return;
+    const spans = new Map();
+    for (const { node, offset } of characters.slice(start, start + passage.text.length)) {
+      spans.set(node, { start: spans.get(node)?.start ?? offset, end: offset + 1 });
+    }
+    for (const [node, span] of spans) {
+      const bold = node.ownerDocument.createElement("b");
+      const text = node.splitText(span.start);
+      text.splitText(span.end - span.start);
+      text.replaceWith(bold);
+      bold.append(text);
+    }
+  }
+
   return {
     glossaryToPlainText,
+    glossaryPassage,
+    boldGlossaryPassage,
     appendExpressionRuby,
     appendHeadword,
     appendStructuredImage,
@@ -2777,6 +2927,7 @@
     pitchAccentDownstep,
     pitchAccentKana,
     pitchAccentLevels,
+    pitchAccentOptionalLong,
     pitchAccentPositions,
     segmentFurigana,
     segmentizeFurigana,

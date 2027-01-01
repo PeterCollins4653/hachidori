@@ -188,6 +188,7 @@ see [benchmark/README.md](../benchmark/README.md).
 | `anki-pitch` | Pitch graph markers, kana mora counting, contours and the hollow-particle case. |
 | `anki-resources` | Media planning is lazy, deduplicated and bound to the committed generation; plain fields load no CSS. |
 | `anki-settings` | Anki Settings: overlay screenshot capability, discovery retries, setup proposals that never rewrite a verified mapping, per-Template discovery, connection status. |
+| `anki-glossary-selection` | `{glossary-selection}`, `{monolingual-definition}` and `{bilingual-definition}` (#681): a passage selected in the popup's rendering is bold at the same occurrence in the Anki field, the chosen dictionary or the first available, each group's own order, and the groups' dictionaries in the checked configuration. |
 | `anki-values` | Anki values: escaping, furigana, UTF-16 sentence/cloze offsets, `{popup-selection-text}` line breaks, the Netflix values. |
 | `anki` | Global Anki configuration validation and the discovery `multi` batch. |
 | `api-host` | The relay API contract: every request the relay sends and the extension's version. |
@@ -249,6 +250,7 @@ see [benchmark/README.md](../benchmark/README.md).
 | `toolbar` | The toolbar toggle and its revision conflicts; Search beside Settings and Reading's switch for it; the profile the tab's site is read with and "Use {name} on this site" (docs/profiles.md 10). |
 | `user-script-settings` | Advanced → User scripts' list and editor on settings.html's markup: a row's Update to once a check finds one, a name and JavaScript or CSS before Add script, the example a new script starts from and saves as none when unchanged, Edit and Cancel, the switch, the arrows and Delete's confirmation saving with focus kept on the row, Import files' .js and .css, and, with a stand-in code editor, nothing loaded before the editor opens, the textareas' text carried over, counts and syntax errors under each box, and the textareas kept when it cannot load. |
 | `word-highlights`, `word-status-overrides` | Word highlighting with jsdom and a fake engine (#520), and the Mark as known/Ignore record. |
+| `yomitan-collection` | A Yomitan dictionary collection (docs/yomitan-collection.md) through the real engine: the rows read back from packages, the database rows written, a round trip, and refused files. |
 | `yomitan-parity` | The renderer against Yomitan's own output at 67db60d (each card's dictionary tag at d3c54c1), written inline. |
 
 `anki_note_type_upstream_test.py` is the one Python test. The Anki note-type
@@ -723,6 +725,12 @@ These run separately:
   the picture: the decoded JPEG is its size and, inside its edges, its colour.
   Once the picture turns black, the note stores the player's seek preview
   instead: the preview's size and colour.
+- **`chrome-glossary-selection.mjs`** imports four small dictionaries, saves
+  Anki → Definition fields through the real pickers, then selects a repeated
+  passage in Default, JL, Bee, Nazeka and Crystal and presses Add with the
+  real pointer: a fake AnkiConnect receives `{glossary-selection}`,
+  `{monolingual-definition}` and `{bilingual-definition}`. Screenshots go to
+  `test/tmp/ci/glossary-selection/`.
 - **`chrome-custom-buttons-templates.mjs`** needs an isolated real Anki with
   AnkiConnect on `HACHIDORI_ANKI_URL`; it creates only its `Hachidori I23` decks
   and note types and deletes only notes tagged `hachidori-i23-e2e`.

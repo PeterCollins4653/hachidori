@@ -1648,29 +1648,36 @@ no downstep hook unless its phrase drops, the graph starts a new line at each
 phrase, and the first mora of each later phrase carries
 `data-accent-phrase-start`. The pitch text writes `・` before that mora, as
 NHK does (はん・えいきゅうてき, #840), in a
-`span.pronunciation-accent-phrase-separator` that is not a mora; the headword's
-reading, labels and Anki fields keep the plain reading. A pattern with neither mark reads as before, and a
+`span.pronunciation-accent-phrase-separator` that is not a mora, and so does
+the headword's pitch (#829); labels and Anki fields keep the plain reading. A pattern with neither mark reads as before, and a
 pattern of more than one phrase has no group. A string position may also end
 in the word's actual pronunciation (#810): kana after a space, following
 either a pattern or a downstep number, so 症候群 しょうこうぐん is
 `{"reading": "しょうこうぐん", "pitches": [{"position": "LHHLLL ショーコーグン"}]}`
 or `"3 ショーコーグン"`, and 千載一遇 `"LHHH-.LHHH- センザイイチグー"`. The
-pitch list and the Anki `{pitch-accent-graphs-jj}` labels write those kana in
-place of the reading, and the position, `nasal` and `devoice` count their
-morae. The reading still keys the entry: lookups, the headword's reading and
-its pitch, and every label use it. The kana ride in `position` because
+pitch list, the headword's pitch (#829) and the Anki
+`{pitch-accent-graphs-jj}` labels write those kana in place of the reading, and
+the position, `nasal` and `devoice` count their morae. The reading still keys
+the entry: lookups, the headword's furigana and every label use it. The kana ride in `position` because
 hoshidicts reads only the `position`, `nasal` and `devoice` of a pitch and
 hands a string position over whole; a position without them reads as before.
 Yomitan accepts only `H` and `L` in a string position, so a dictionary that
-uses either #810 form is for Hachidori. Design's **Show えい as a long
-vowel** (`pitchAccentLongEi`, off by default) writes the pitch text's えい as
-えー, as 日本国語大辞典 does: せんせい reads せんせー and センセイ, センセー.
-The rule is by mora: an い or イ straight after an え-row mora (え け げ せ ぜ
-て で ね へ べ ぺ め れ, or one ending in a small ぇ, in either kana) becomes
-ー, unless it is the first mora of an accent phrase, which belongs to another
-word. No other word boundary is known to it, so 毛糸 けいと reads けーと too. It changes the popup's pitch
-text alone, not the headword's reading, labels or Anki fields. `reading [n]` stays in
-every accent's tooltip and accessibility label. **Show pitch on the reading**
+uses either #810 form is for Hachidori. A dictionary marks a
+long vowel that is optional (#828) by writing it `(ー)` in those kana, so 先生
+せんせい is `"3 センセ(ー)"`: usually said センセー, but センセイ as well. The pitch
+text and the headword's pitch write ー with a small △ under it, as 日本国語大辞典 marks センセイ, on a mora
+with `data-optional-long`, and the Anki labels write a plain ー. Only the
+dictionary knows which words lengthen (not 姪 めい or 毛糸 けいと), so no setting
+derives it from the reading. `reading [n]` stays in
+every accent's tooltip and accessibility label. Design's **Hide repeated
+pitch accents** (`deduplicatePitchAccents`, on by default) shows an accent once,
+under the first pitch dictionary in order that gives it: accents are equal when
+their kana and downstep are, so NHK's `0` and another dictionary's `LHH` for
+the same reading are one. Accents of one dictionary that differ in their nasal,
+devoiced or optionally long morae are all shown (#841). A dictionary left with no accent of its
+own has no pronunciation group. Off, only a dictionary's repeat of its own accent is
+dropped. It changes the popup's pitch list alone, not the headword's pitch or
+Anki fields. **Show pitch on the reading**
 draws the headword's pitch on its reading, not in its furigana (#606), which
 stays what it is with the pitch off: the reading follows the headword where
 Yomitan's *Term furigana and reading* display puts it (`.headword-reading-outer`
@@ -1679,9 +1686,16 @@ headword's size, a quarter of the headword's size after it (Yomitan's 0.5em of
 its 14 px text beside a 2em headword), in the furigana's colour. 好き嫌い reads
 好(す)き嫌(きら)い, then すき＼きらい. A headword without kanji spelt in its
 reading's kana (てくてく, or テレビ read てれび) has no furigana and carries the
-pitch on its own kana, as JL marks one. A headword in kanji whose reading is
+pitch on its own kana, as JL marks one. The headword's pitch is the first that
+the preferred pitch dictionary, else the first one in order, gives, written as
+that dictionary writes it (#829): 先生 reads せんせい in its furigana, then
+センセー from `"3 センセー"`, and 半永久的 はん・えいきゅうてき from
+`HL.LHHHHH-`. A kana headword keeps its spelling, so where the dictionary's
+kana differ by more than script, or have a `・`, the reading follows it
+(ありがとう, then アリガトー). A headword in kanji whose reading is
 itself has no reading to show, as in Yomitan (`data-reading-is-same`), and no
-kana to carry a pitch. **Reading pitch style** picks the notation. Contour, the
+kana to carry a pitch unless the dictionary gives its own. JL, Bee's Theme and
+Crystal draw their own marker on the reading. **Reading pitch style** picks the notation. Contour, the
 default, draws a line over high morae, under low ones and a stroke at each rise
 and drop in the pitch colour. Overline builds the morae with the badges'
 `createPronunciationText`, so the headword's pitch shows the badges' line over
@@ -1784,10 +1798,21 @@ downstep's group. A pattern whose next phrase starts high after a high mora
 (十字を切る [0・1], LHHHHL) looks like one phrase and keeps its downstep's
 group. A downstep number is one phrase's accent, and Yomitan's schema reads a
 list of them as different accents, so each keeps its group, even where a
-dictionary lists a word's phrases that way (Kanjium's 二十四時間 [1, 2]). The
+dictionary lists a word's phrases that way (Kanjium's 二十四時間 [1, 2]).
+A pattern in accent-phrase notation does say where each phrase starts, so each
+phrase has its own group (#830): 二十四時間 `HLL.LHLL` is atamadaka にじゅう and
+nakadaka よじかん. The word class is
+the last phrase's, so a verb's last phrase is kifuku unless it is heiban, and
+the phrases before it are read as nouns. Phrases that share one group give it
+to the whole word, on the card too. Where they differ the word has no group and
+`{pitch-accent-categories}` leaves it out; the badge's morae and graph parts,
+the reading's morae and the headword's rubies and kana each carry
+`data-pitch-category` instead. A ruby read across two phrases that differ keeps
+the text colour, and so does the headword where the dictionary's own kana have
+more or fewer morae than its reading. The
 headword's `.gsm-hoshidicts-expression` carries `data-pitch-category` from the
 pitch its reading shows (the pitch accent dictionary first, then the first pitch
-that fits the reading), whether or not it is drawn, and each badge's
+that fits the kana it is written in), whether or not it is drawn, and each badge's
 `li.pronunciation` carries its own. The switch only sets
 `data-hoshidicts-pitch-colors` on the popup host: CSS then colours the headword,
 its kanji links and pitch lines (the contour, or the Overline style's line
@@ -2862,6 +2887,22 @@ renames and membership edits keep the reference.
 
 ![A clicked-kanji group with one tab per member](assets/kanji-group-popup.png)
 
+Settings → Dictionaries → Details → **Only show for clicked kanji** stores
+`kanjiClickOnly: true` on the package row; off, the row has no such field. It
+belongs to the package, like its display name, so it holds in every profile and
+survives updates, reimports and backups. While any loaded package has it, the
+engine service names the other packages in the native `dictionaries` selection of
+each `hd_lookup` and `hd_segment`, so the kept package gives ordinary lookups,
+links, the search page, word highlighting and the Relay API's term entries no
+results, frequencies or pitches. `hd_lookup_dictionary` and `hd_kanji` read it
+as before. It is not offered as a sorting or blur frequency dictionary. The
+switch never changes the clicked-kanji choice: the row says when no click would
+open the package and links to Design.
+
+![Only show for clicked kanji in a dictionary's Details](assets/kanji-click-only-setting.png)
+
+![食 scanned without the switch, scanned with it, and clicked with it](assets/kanji-click-only-popup.png)
+
 Back stores the exact term request and its current tab, expanded-results flag,
 scroll position and disclosure states as data, not detached DOM or renderer
 closures. The renderer-owned capture accessor follows local tab changes and is
@@ -3128,6 +3169,8 @@ or a failed save. Other sections do not load or update the preview.
 
 The same-origin iframe and its resize observer are created only on first
 visiting Design; Library startup does not create even a blank browsing context.
+On a phone the preview starts closed, above the controls, and **Scale to fit**
+makes the scene no wider than the window, so the popup shrinks as a real one does.
 It contains a visual novel scene with Japanese dialogue and a shadow root using `render/popup.js`, `render/glossary.js`,
 and `render/reader.css`; the page uses the production `content.css` highlight.
 Four deterministic glossary cards demonstrate all retained column choices,
@@ -3511,9 +3554,14 @@ over display names, which retain precedence over package IDs. Frequency markers
 keep their existing sanitizer. Every mining request also carries the package's
 persisted 32-character lowercase hexadecimal ID, exposed as the reserved
 `{single-glossary-id--PACKAGE-ID}` marker for empty, colliding or shadowed
-display names. Settings shows the complete package ID in the dictionary's
-Details metadata so the fallback marker can be copied without inspecting
-storage.
+display names. `anki-dictionary-markers.js` holds these rules for mining and for
+Settings. **Settings → Anki** lists each dictionary with definitions under the
+name the library shows, and the dictionary's Details show the same marker with a
+Copy button: the Display name's marker when it and all its variants can mean no
+other installed dictionary, else the package-ID marker. A title's marker is not
+offered, because a dated title changes with every update. Variants join the list
+while the typed text asks for one. A frequency dictionary's markers come from
+its title alone and are left out where two titles give the same one.
 
 The double hyphen cannot be produced by title/display sanitization. Alias
 changes affect the readable marker, while the package-ID marker stays stable.
@@ -4467,7 +4515,8 @@ removes the host's `lookupStats:` rows. The local-only `sharing` key holds
 `{ host: { enabled, port, network } | null, client: { address } | null }` and
 neither it nor `sharingLocalState` is part of backups. For an overlay client,
 activation/scanning, source highlighting and popup geometry are composed from
-the kept local options. Its private `sharingOptionsVersion` stores the host
+the kept local options; a popup geometry setting the overlay never changed
+keeps the host's value. Its private `sharingOptionsVersion` stores the host
 revision and an offset for one increasing live revision; it is also excluded
 from backups. Local-only writes commit the live and kept options together,
 including while disconnected. Shared writes translate the CAS revision; mixed
@@ -4649,6 +4698,7 @@ and in-flight dictionary commits when leaving Settings.
 | `hd_custom_append` | Append one validated popup Note entry to the latest queued source and compile it |
 | `hd_lookup_stats_record`, `hd_lookup_stats_read`, `hd_lookup_stats_reset`, `hd_lookup_stats_cleanup` | Record or read one term/reading count in the serialized storage queue; from Settings, start a new empty history generation (refused while linked); after a restore, remove rows outside the current generation |
 | `hd_backup_read`, `hd_backup_export`, `hd_backup_prepare`, `hd_backup_restore`, `hd_backup_cancel` | Read the complete manual payload, export it, stage and confirm a complete replacement, or discard staged roots |
+| `hd_collection_export` | Write every imported dictionary as one [Yomitan dictionary collection](yomitan-collection.md); lookups run between its engine turns, other changes wait |
 | `hd_backup_auto_list`, `hd_backup_auto_get`, `hd_backup_auto_roots`, `hd_backup_auto_prepare`, `hd_backup_auto_cleanup` | List independently valid retained records, fetch one for the engine, protect every retained record's immutable roots, validate one in place for restore, or reconcile deferred generation cleanup |
 | `hd_updates_schedule` | Save the one global update interval and reconcile its Chrome alarm |
 | `hd_updates_check` | Check the optional `dictionaryIds` array (all managed indexes when omitted) and persist per-package availability without downloading |

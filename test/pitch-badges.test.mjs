@@ -90,7 +90,8 @@ test("every entry shows every pitch accent, however many frequency tags come fir
   for (const count of [0, 12, 20]) {
     const ranked = value => ({ ...value, term: { ...value.term, frequencies: frequencies(count) } });
     for (const averageFrequency of [false, true]) {
-      const options = { averageFrequency, expandAll: true };
+      // Every dictionary's own accents, with Hide repeated pitch accents off.
+      const options = { averageFrequency, expandAll: true, deduplicatePitchAccents: false };
       const what = `${count} frequency lists, average ${averageFrequency}`;
       f.render([ranked(phrase), ranked(word)], options);
       const [first, later] = f.popup.querySelectorAll(".gsm-hoshidicts-entry");
@@ -104,14 +105,16 @@ test("every entry shows every pitch accent, however many frequency tags come fir
     }
   }
   // Without a budget, a dictionary that lists one accent twice still draws it once.
-  f.render(result("非常", "ひじょう", [pitch("Pitch 1", 0, 0, 1)]));
+  f.render(result("非常", "ひじょう", [pitch("Pitch 1", 0, 0, 1)]), { deduplicatePitchAccents: false });
   assert.deepEqual(shown(f.popup), [["Pitch 1", "[0]", "[1]"]]);
 });
 
 test("a dictionary's accents share one group and a string pattern reads as its downstep", t => {
   const f = fixture(t);
   // hoshidicts hands Yomitan's "LHL" over as { position: 0, pattern: "LHL" }.
-  const [group] = f.render(result("橋", "はし", [pitch("Kanjium", entry(0, "LHL"), 2, 0)]));
+  // Hide repeated pitch accents would show its [2] once.
+  const [group] = f.render(result("橋", "はし", [pitch("Kanjium", entry(0, "LHL"), 2, 0)]),
+    { deduplicatePitchAccents: false });
   const pronunciations = [...group.querySelectorAll(".pronunciation")];
   assert.equal(group.querySelector(".pronunciation-list").dataset.count, "3");
   assert.deepEqual(pronunciations.map(node => node.querySelector(".pronunciation-downstep-notation").textContent),
@@ -131,7 +134,7 @@ test("an accent-phrase pattern numbers each phrase and draws no drop at a phrase
   const render = (expression, reading, pattern) => f.render(result(expression, reading,
     [pitch("NHK", entry(0, pattern))]), { showPitchAccentGraph: true })[0].querySelector(".pronunciation");
   const notation = node => node.querySelector(".pronunciation-downstep-notation").textContent;
-  const line = node => node.querySelector(".pronunciation-graph-line").getAttribute("d");
+  const line = node => [...node.querySelectorAll(".pronunciation-graph-line")].map(path => path.getAttribute("d"));
   // 月雪花 ツキ・ユキ・ハナ: each phrase drops after its second mora.
   const tsuki = render("月雪花", "つきゆきはな", "LH.LH.LH");
   assert.equal(notation(tsuki), "[2]-[2]-[2]");
@@ -140,8 +143,7 @@ test("an accent-phrase pattern numbers each phrase and draws no drop at a phrase
     "な:high>low"]);
   assert.deepEqual([...tsuki.querySelectorAll("[data-accent-phrase-start]")].map(mora => mora.dataset.position),
     ["2", "4"]);
-  assert.equal(line(tsuki), "M25 75 L75 25 M125 75 L175 25 M225 75 L275 25");
-  assert.equal(tsuki.dataset.pitchCategory, undefined);
+  assert.deepEqual(line(tsuki), ["M25 75 L75 25", "M125 75 L175 25", "M225 75 L275 25"]);
   // いの一番 イノ・イチバン [1]-[2].
   assert.equal(notation(render("いの一番", "いのいちばん", "HL.LHLL")), "[1]-[2]");
   // 千載一遇 センザイ・イチグー [0]-[0]: no downstep at the phrase boundary or after.
@@ -150,6 +152,8 @@ test("an accent-phrase pattern numbers each phrase and draws no drop at a phrase
   assert.deepEqual(levels(senzai).slice(2, 5), ["ざ:high>high", "い:high>high", "い:low>high"]);
   assert.equal(levels(senzai).at(-1), "う:high>high");
   assert.equal(senzai.querySelectorAll(".pronunciation-graph-dot-downstep1").length, 0);
+  // A pattern longer than the kana starts no line past them.
+  assert.deepEqual(line(render("月", "つき", "LH.LH")), ["M25 75 L75 25"]);
   // One phrase ending in - is heiban.
   render("自然", "しぜん", "LHH-");
   assert.equal(f.popup.querySelector(".gsm-hoshidicts-expression").dataset.pitchCategory, "heiban");
@@ -171,13 +175,9 @@ test("the pitch text writes ・ at each accent-phrase boundary without counting 
   assert.equal(text(render("千載一遇", "せんざいいちぐう", "LHHH-.LHHH- センザイイチグー")), "センザイ・イチグー");
   // One phrase has no boundary to mark.
   assert.equal(text(render("橋", "はし", "LHL")), "はし");
-  // The headword's reading stays the reading, in the overline style too.
-  f.render(result("半永久的", "はんえいきゅうてき", [pitch("NHK", entry(0, "HL.LHHHHH-"))]),
-    { pitchAccentFuriganaStyle: "overline" });
-  assert.equal(f.popup.querySelector(".gsm-hoshidicts-pitch-reading").textContent, "はんえいきゅうてき");
 });
 
-test("a position followed by kana shows that pronunciation in the pitch list and keeps the reading (#810)", t => {
+test("a position followed by kana shows that pronunciation in the pitch list and keeps the label's reading (#810)", t => {
   const f = fixture(t);
   const render = (expression, reading, pattern, options) => f.render(result(expression, reading,
     [pitch("NHK", entry(0, pattern))]), options)[0].querySelector(".pronunciation");
@@ -192,15 +192,10 @@ test("a position followed by kana shows that pronunciation in the pitch list and
   assert.equal(pattern.dataset.pitchCategory, "nakadaka");
   assert.equal(pattern.title, "NHK: しょうこうぐん [3]", "the label keeps the reading");
   assert.equal(pattern.querySelectorAll(".pronunciation-graph-dot, .pronunciation-graph-dot-downstep1").length, 6);
-  // The headword's reading is the reading, with the same pitch.
-  const reading = f.popup.querySelector(".gsm-hoshidicts-pitch-reading");
-  assert.equal(reading.textContent, "しょうこうぐん");
-  assert.equal(reading.dataset.pitchPosition, "3");
   // A downstep number takes a pronunciation the same way.
   const number = render("症候群", "しょうこうぐん", "3 ショーコーグン");
   assert.deepEqual(levels(number), levels(pattern));
   assert.equal(number.dataset.pitchAccentDownstepPosition, "3");
-  assert.equal(f.popup.querySelector(".gsm-hoshidicts-pitch-reading").dataset.pitchPosition, "3");
   // So does an accent-phrase pattern.
   const phrases = render("千載一遇", "せんざいいちぐう", "LHHH-.LHHH- センザイイチグー");
   assert.equal(kana(phrases), "センザイイチグー");
@@ -209,33 +204,71 @@ test("a position followed by kana shows that pronunciation in the pitch list and
   assert.equal(kana(render("症候群", "しょうこうぐん", "LHHLLL")), "しょうこうぐん");
 });
 
-test("Show えい as a long vowel writes an い after an え-row mora as ー in the pitch list alone (#810)", t => {
+test("the headword's pitch is written as its dictionary writes it, with ・ between accent phrases (#829)", t => {
   const f = fixture(t);
-  const kana = node => [...node.querySelectorAll(".pronunciation-mora")].map(mora => mora.textContent).join("");
-  const render = (expression, reading, value, options = { pitchAccentLongEi: true }) => f.render(
-    result(expression, reading, [pitch("NHK", value)]), options)[0].querySelector(".pronunciation");
-  assert.equal(kana(render("先生", "せんせい", 3, {})), "せんせい", "off by default");
-  const sensei = render("先生", "せんせい", 3);
-  assert.deepEqual(levels(sensei), ["せ:low>high", "ん:high>high", "せ:high>low", "ー:low>low"]);
-  assert.equal(sensei.title, "NHK: せんせい [3]", "the label keeps the reading");
-  assert.equal(f.popup.querySelector(".gsm-hoshidicts-pitch-reading").textContent, "せんせい");
-  // Every え-row mora, a small ぇ and katakana; only the い next to it.
-  for (const [expression, reading, expected] of [["映画", "えいが", "えーが"], ["経緯", "けいい", "けーい"],
-    ["衛生兵", "えいせいへい", "えーせーへー"], ["シェイク", "しぇいく", "しぇーく"], ["メイド", "メイド", "メード"],
-    ["会員", "かいいん", "かいいん"], ["追い手", "おいて", "おいて"], ["家", "いえ", "いえ"]]) {
-    assert.equal(kana(render(expression, reading, 0)), expected);
+  const expression = () => f.popup.querySelector(".gsm-hoshidicts-expression");
+  const reading = () => expression().querySelector(".gsm-hoshidicts-pitch-reading");
+  for (const pitchAccentFuriganaStyle of ["contour", "overline"]) {
+    const render = (word, kana, ...pitches) => f.render(result(word, kana, pitches), { pitchAccentFuriganaStyle });
+    const mora = pitchAccentFuriganaStyle === "overline" ? ".pronunciation-mora" : ".gsm-hoshidicts-pitch-mora";
+    // The first dictionary's センセー, not the reading or a later dictionary's; the furigana stays せんせい.
+    render("先生", "せんせい", pitch("NHK", entry(0, "3 センセー")), pitch("Daijirin", 3));
+    assert.equal(reading().textContent, "センセー");
+    assert.equal(reading().title, "NHK · Pitch accent 3");
+    assert.equal(expression().querySelector("rt").textContent, "せんせい");
+    assert.equal(expression().getAttribute("aria-label"), "先生, せんせい");
+    // Its position counts its own morae, here one more than the reading's.
+    render("日本", "にほん", pitch("NHK", entry(0, "LHHL ニッポン")), pitch("Daijirin", 2));
+    assert.equal(reading().textContent, "ニッポン");
+    assert.equal(reading().dataset.pitchDictionary, "NHK");
+    // The ・ is not a mora, with the dictionary's kana or the reading's.
+    render("千載一遇", "せんざいいちぐう", pitch("NHK", entry(0, "LHHH-.LHHH- センザイイチグー")));
+    assert.equal(reading().textContent, "センザイ・イチグー");
+    render("半永久的", "はんえいきゅうてき", pitch("NHK", entry(0, "HL.LHHHHH-")));
+    assert.equal(reading().textContent, "はん・えいきゅうてき");
+    assert.equal(reading().querySelectorAll(mora).length, 8);
+    // A kana headword keeps its own spelling, so other kana or a ・ follow it.
+    render("ありがとう", "ありがとう", pitch("NHK", entry(0, "LHLLL アリガトー")));
+    assert.equal(expression().textContent, "ありがとうアリガトー");
+    assert.equal(reading().textContent, "アリガトー");
+    render("いただきます", "いただきます", pitch("NHK", entry(0, "LHHH-.HL")));
+    assert.equal(expression().textContent, "いただきますいただき・ます");
+    // The same kana in the other script say nothing its own don't.
+    render("てくてく", "てくてく", pitch("NHK", entry(0, "1 テクテク")));
+    assert.equal(expression().textContent, "てくてく");
+    assert.equal(expression().querySelectorAll(mora).length, 4);
   }
-  // A pitch's own pronunciation lengthens the same way.
-  assert.equal(kana(render("先生", "せんせい", entry(0, "3 センセイ"))), "センセー");
-  // An い that starts an accent phrase is another word's.
-  assert.equal(kana(render("毛色", "けいろ", entry(0, "H.HL"))), "けいろ");
-  assert.equal(kana(render("毛色", "けいろ", entry(0, "HHL"))), "けーろ", "the rule knows no other boundary");
-  // The switch redraws an open popup's list and keeps its definitions.
-  render("先生", "せんせい", 3, {});
-  const card = f.popup.querySelector(".gsm-hoshidicts-glossary-card");
-  f.view.updateDictionaryPresentation({ pitchAccentLongEi: true });
-  assert.equal(kana(f.popup.querySelector(".pronunciation")), "せんせー");
-  assert.ok(card.isConnected && f.popup.querySelector(".gsm-hoshidicts-glossary-card") === card);
+});
+
+test("a dictionary marks an optional long vowel with (ー), which the pitch list shows as a marked ー (#828)", t => {
+  const f = fixture(t);
+  const render = (expression, reading, ...patterns) => [...f.render(result(expression, reading,
+    [pitch("NHK", ...patterns.map(pattern => entry(0, pattern)))]))[0].querySelectorAll(".pronunciation")];
+  const marked = node => [...node.querySelectorAll('.pronunciation-mora[data-optional-long="true"]')]
+    .map(mora => mora.dataset.position);
+  const [sensei] = render("先生", "せんせい", "3 センセ(ー)");
+  assert.deepEqual(levels(sensei), ["セ:low>high", "ン:high>high", "セ:high>low", "ー:low>low"]);
+  assert.deepEqual(marked(sensei), ["3"]);
+  assert.equal(sensei.querySelectorAll(".pronunciation-optional-long-indicator").length, 1);
+  assert.equal(sensei.title, "NHK: せんせい [3]", "the label keeps the reading");
+  // Each mark counts morae, not characters, and a plain ー has none.
+  assert.deepEqual(marked(render("少年兵制", "しょうねんへいせい", "LHHHHHHH ショーネンヘ(ー)セ(ー)")[0]), ["5", "7"]);
+  // えい is left as written where the dictionary does not mark it.
+  const [keito] = render("毛糸", "けいと", "LHH");
+  assert.equal(keito.querySelector(".pronunciation-text").textContent, "けいと");
+  assert.deepEqual(marked(keito), []);
+  // Accents that differ only in the mark both show, as with nasal and devoiced morae.
+  assert.deepEqual(render("先生", "せんせい", "3 センセ(ー)", "3 センセー").map(marked), [["3"], []]);
+  // The headword's pitch has the same mark, after the word or on a kana headword's own ー (#829).
+  for (const pitchAccentFuriganaStyle of ["contour", "overline"]) {
+    for (const [expression, reading] of [["先生", "せんせい"], ["センセー", "センセー"]]) {
+      f.render(result(expression, reading, [pitch("NHK", entry(0, "3 センセ(ー)"))]), { pitchAccentFuriganaStyle });
+      const contour = f.popup.querySelector(".gsm-hoshidicts-expression .gsm-hoshidicts-pitch-contour");
+      assert.equal(contour.textContent, "センセー");
+      assert.deepEqual([...contour.children].map(mora => mora.dataset.optionalLong), [undefined, undefined, undefined, "true"]);
+      assert.equal(contour.querySelectorAll(".pronunciation-optional-long-indicator").length, 1);
+    }
+  }
 });
 
 test("the overline reading pitch style draws the headword's pitch with the pronunciation list's Yomitan text", t => {
@@ -431,6 +464,77 @@ test("a pattern of more than one accent phrase has no pitch accent group (#596)"
   }
 });
 
+test("each accent phrase of a pattern that marks them has its own pitch accent group (#830)", t => {
+  const f = fixture(t);
+  const group = node => node.dataset.pitchCategory ?? "";
+  const headword = () => f.popup.querySelector(".gsm-hoshidicts-expression");
+  const badge = () => f.popup.querySelector(".pronunciation");
+  const render = (expression, reading, pattern, { rules = "", furigana, ...options } = {}) => {
+    const value = result(expression, reading, [pitch("NHK", entry(0, pattern))], rules);
+    value.term.furigana = furigana?.map(([text, kana = ""]) => ({ text, reading: kana }));
+    f.render(value, { showPitchAccentGraph: true, ...options });
+  };
+  // Consecutive morae of one group, as "text:group".
+  const runs = nodes => [...nodes].reduce((list, node) => {
+    const text = [...node.childNodes].filter(child => child.localName !== "rt").map(child => child.textContent).join("");
+    if (list.at(-1)?.[1] === group(node)) list.at(-1)[0] += text;
+    else list.push([text, group(node)]);
+    return list;
+  }, []).map(run => run.join(":"));
+  const badgeRuns = () => runs(badge().querySelectorAll(".pronunciation-mora"));
+  const readingRuns = () => runs(headword().querySelectorAll(".gsm-hoshidicts-pitch-mora, .pronunciation-mora"));
+  const headwordRuns = () => runs(headword().querySelectorAll(":scope > :not(.gsm-hoshidicts-pitch-contour)"));
+
+  const han = { furigana: [["半", "はん"], ["永", "えい"], ["久", "きゅう"], ["的", "てき"]] };
+  const parts = ["はん:atamadaka", "えいきゅうてき:heiban"];
+  for (const pitchAccentFuriganaStyle of ["contour", "overline"]) {
+    render("半永久的", "はんえいきゅうてき", "HL.LHHHHH-", { ...han, pitchAccentFuriganaStyle });
+    assert.deepEqual([group(headword()), group(badge())], ["", ""]);
+    assert.deepEqual(badgeRuns(), parts);
+    assert.deepEqual(readingRuns(), parts);
+    assert.deepEqual(headwordRuns(), ["半:atamadaka", "永久的:heiban"]);
+  }
+  // The graph's lines, dots and tail are their phrase's.
+  assert.deepEqual([...badge().querySelectorAll(".pronunciation-graph-line")].map(group), ["atamadaka", "heiban"]);
+  assert.deepEqual([...badge().querySelectorAll("circle")].map(group),
+    [...Array(3).fill("atamadaka"), ...Array(6).fill("heiban")]);
+  assert.deepEqual([...badge().querySelectorAll(".pronunciation-graph-line-tail, .pronunciation-graph-triangle")]
+    .map(group), ["heiban", "heiban"]);
+  // A ruby over both phrases has no one group.
+  render("半永久的", "はんえいきゅうてき", "HL.LHHHHH-");
+  assert.deepEqual(headwordRuns(), ["半永久的:"]);
+  assert.deepEqual(readingRuns(), parts);
+
+  // A verb's last phrase is kifuku unless it is heiban; the ones before it are
+  // read as nouns. The headword's own kana follow the phrase they are in.
+  const te = { rules: "v5", furigana: [["手", "て"], ["を"], ["打", "う"], ["つ"]] };
+  render("手を打つ", "てをうつ", "HL.HL", te);
+  assert.deepEqual(badgeRuns(), ["てを:atamadaka", "うつ:kifuku"]);
+  assert.deepEqual(headwordRuns(), ["手を:atamadaka", "打つ:kifuku"]);
+  render("手を打つ", "てをうつ", "HL.LH-", te);
+  assert.deepEqual(badgeRuns(), ["てを:atamadaka", "うつ:heiban"]);
+  render("手を打つ", "てをうつ", "HL.HL", { ...te, rules: "" });
+  assert.equal(group(badge()), "atamadaka");
+
+  // Phrases that share a group give it to the whole word.
+  render("月雪花", "つきゆきはな", "LH.LH.LH");
+  assert.deepEqual([group(headword()), group(badge())], ["odaka", "odaka"]);
+  assert.equal(f.popup.querySelector("[data-pitch-category] [data-pitch-category]"), null);
+
+  // A kana headword carries them on its own kana, with its pitch drawn or not.
+  render("いのいちばん", "いのいちばん", "HL.LHLL");
+  assert.deepEqual(readingRuns(), ["いの:atamadaka", "いちばん:nakadaka"]);
+  assert.deepEqual(headwordRuns(), ["いの:atamadaka", "いちばん:nakadaka"]);
+  render("いのいちばん", "いのいちばん", "HL.LHLL", { showPitchAccentFurigana: false });
+  assert.deepEqual(headwordRuns(), ["いの:atamadaka", "いちばん:nakadaka"]);
+
+  // A pronunciation with another number of morae doesn't say which of the
+  // furigana each phrase covers (#829).
+  render("日本一", "にほんいち", "LHHL.HL ニッポンイチ", { furigana: [["日本", "にほん"], ["一", "いち"]] });
+  assert.deepEqual(readingRuns(), ["ニッポン:nakadaka", "イチ:atamadaka"]);
+  assert.deepEqual(headwordRuns(), ["日本一:"]);
+});
+
 test("a headword spelt in its reading's kana carries its own pitch, and one spelt in kanji needs a reading (#606)", t => {
   const f = fixture(t);
   const expression = () => f.popup.querySelector(".gsm-hoshidicts-expression");
@@ -463,4 +567,19 @@ test("a headword spelt in its reading's kana carries its own pitch, and one spel
   assert.equal(expression().querySelector(".gsm-hoshidicts-pitch-contour, ruby"), null);
   assert.equal(expression().textContent, "昭和");
   assert.equal(expression().querySelectorAll(".gsm-hoshidicts-kanji-link").length, 2);
+});
+
+test("Hide repeated pitch accents shows an accent once, under its first dictionary", t => {
+  const f = fixture(t);
+  // Daijirin's LHH is NHK's [0]; Kanjium only repeats it and has no group.
+  const value = result("昭和", "しょうわ", [pitch("NHK", 0), pitch("Daijirin", entry(0, "LHH"), 1),
+    pitch("Kanjium", 0)]);
+  const shown = groups => groups.map(group => [group.dataset.dictionary,
+    [...group.querySelectorAll(".pronunciation-downstep-notation")].map(node => node.textContent)]);
+  assert.deepEqual(shown(f.render(value)), [["NHK", ["[0]"]], ["Daijirin", ["[1]"]]]);
+  assert.deepEqual(shown(f.render(value, { deduplicatePitchAccents: false })),
+    [["NHK", ["[0]"]], ["Daijirin", ["[0]", "[1]"]], ["Kanjium", ["[0]"]]]);
+  // NHK's nasal variant is its own (#841); the marks don't make Kanjium's plain [0] new.
+  assert.deepEqual(shown(f.render(result("昭和", "しょうわ",
+    [pitch("NHK", entry(0, "", [2]), 0), pitch("Kanjium", 0)]))), [["NHK", ["[0]", "[0]"]]]);
 });

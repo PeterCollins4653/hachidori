@@ -114,7 +114,7 @@ The user interface stays in English.
 | --- | --- | --- |
 | Profile | Dictionaries enabled, their order and tab groups; scan length, maximum results, the language text gate, personal-dictionary switches, metadata-only results; frequency sorting and its dictionary; definition blur; word highlighting; lookup-count display; Anki Templates; pronunciation sources, autoplay and the audio button; popup theme, colours, opacity, columns and every Design content setting; custom buttons and links; the clicked-character dictionary; pack settings; lookup mode, activation key and delays; hide-on-exit; child-popup mode and nesting depth; popup width, height, scale and toolbar position; source highlight ([profiles.md 7.1](profiles.md#71-reader-settings)) | These differ by language or by where one reads: a Japanese and an English dictionary, a JLPT deck and a vocabulary deck, a Japanese and an English voice, no key on a video site and Shift elsewhere. |
 | Language | Personal dictionary source and its package; lookup counts; words marked known or ignored | They are facts about words of a language, shared by every profile of it. |
-| Package | Title, files, revision, update source and schedule, display name, favourite, source and target language | A dictionary is one thing however many profiles use it. |
+| Package | Title, files, revision, update source and schedule, display name, favourite, whether it only answers clicked kanji, source and target language | A dictionary is one thing however many profiles use it. |
 | Installation | Active profile; automatic switching; language rules | Each browser, and GameSentenceMiner's overlay, reads its own language. |
 | Global | Enable lookups; Google Docs; keybinds; Custom CSS and JavaScript; AnkiConnect address and key; smaller Anki cards; YouTube mining; experimental flags; memory and storage modes; automatic backups; the update schedule; sharing; search button | They describe the reader's machine, not a language or a way of reading. |
 
@@ -693,7 +693,7 @@ const OPTION_REQUIREMENTS = {
   showPitchAccentText: { requires: "pitchAccent", neutral: false },
   showPitchAccentPosition: { requires: "pitchAccent", neutral: false },
   showPitchAccentGraph: { requires: "pitchAccent", neutral: false },
-  pitchAccentLongEi: { requires: "pitchAccent", neutral: false },
+  deduplicatePitchAccents: { requires: "pitchAccent", neutral: false },
   showPitchAccentColors: { requires: "pitchAccent", neutral: false },
   kanjiClickDictionary: { requires: "characterView", neutral: "" },
   wordHighlightEnabled: { requires: "wordHighlighting", neutral: false },
@@ -1964,7 +1964,9 @@ linked.
 GameSentenceMiner's overlay is an installation of its own with its own
 `languageSelection`. Its local option keys (`OVERLAY_LOCAL_OPTION_KEYS`) stay
 flat in its own record, one value per overlay as today, and are laid over the
-projection of whichever profile a lookup uses.
+projection of whichever profile a lookup uses. The popup layout keys among
+them (`OVERLAY_LAYOUT_OPTION_KEYS`) are laid over only once the overlay has
+changed them; until then each profile keeps the host's values.
 
 ### 17.6 Builds with different packs
 

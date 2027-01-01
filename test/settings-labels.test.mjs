@@ -78,7 +78,7 @@ const TOGGLE_CONTROLS = {
   showPitchAccentText: "opt-pitch-text",
   showPitchAccentPosition: "opt-pitch-position",
   showPitchAccentGraph: "opt-pitch-graph",
-  pitchAccentLongEi: "opt-pitch-long-ei",
+  deduplicatePitchAccents: "opt-pitch-dedupe",
   showPitchAccentColors: "opt-pitch-colors",
   // Stored inverted: the checkbox is on while the tags are shown.
   hidePopupGrammarTags: "opt-grammar-tags",

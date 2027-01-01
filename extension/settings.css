@@ -309,7 +309,7 @@ button,
 .brand-context {
   display: block;
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
   font-weight: var(--weight-body);
   letter-spacing: normal;
 }
@@ -327,7 +327,7 @@ button,
   display: block;
   margin: 0 10px 14px;
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
 }
 .settings-search { display: grid; gap: 6px; margin: 22px 10px 0; }
 /* Advanced → Languages (docs/languages.md 16.3): a language's name and its own
@@ -401,7 +401,7 @@ button,
   display: block;
   padding: 2px 10px 8px;
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
 .engine-status {
@@ -410,7 +410,7 @@ button,
   padding-top: 20px;
   border-top: 1px solid var(--border);
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
 .engine-status-failures {
@@ -421,7 +421,7 @@ button,
   border-left: 3px solid var(--error);
   list-style: none;
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
 .engine-status-failure-title,
@@ -519,17 +519,28 @@ button,
   position: sticky;
   top: 24px;
   min-width: 0;
-  padding: 18px;
+  padding: 0 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-surface);
   background: var(--surface-sunken);
 }
+.design-sample details[open] { padding-bottom: 18px; }
+.design-sample summary {
+  padding: 12px 0;
+  font-size: var(--font-title);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
 .preview-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 12px 24px;
   margin-bottom: 12px;
+}
+.preview-heading .field-hint {
+  flex: 1 1 260px;
+  margin: 0;
 }
 .preview-size-label {
   display: flex;
@@ -595,10 +606,11 @@ h1 {
  * the title, so a section stays the flex column it was.
  */
 .card {
+  --card-gap: 24px;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--card-gap);
   scroll-margin-top: 24px;
 }
 .card > .options-feedback-slot:has(#options-status.is-quiet) {
@@ -639,7 +651,7 @@ h2 {
 }
 .section-note,
 .editor-help {
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
   line-height: 1.6;
 }
 .local-file-access h2 {
@@ -1021,7 +1033,7 @@ input[type="checkbox"] {
  * the drawing differs. Selections and one-off choices stay checkboxes.
  */
 .lookup-enable > input[type="checkbox"],
-input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
+input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
   --switch-knob: var(--border-strong);
   appearance: none;
   width: 36px;
@@ -1033,40 +1045,40 @@ input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-ena
   cursor: pointer;
 }
 .lookup-enable > input[type="checkbox"]:checked,
-input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled):checked {
+input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled):checked {
   --switch-knob: var(--accent-contrast);
   border-color: var(--accent-fill);
   background-color: var(--accent-fill);
   background-position: calc(100% - 1px) 50%;
 }
 .lookup-enable > input[type="checkbox"]:disabled,
-input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled):disabled {
+input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled):disabled {
   cursor: default;
   opacity: 0.55;
 }
 @media (prefers-reduced-motion: no-preference) {
   .lookup-enable > input[type="checkbox"],
-  input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
+  input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
     transition: background-position 120ms ease, background-color 120ms ease;
   }
 }
 /* Windows contrast themes: system colours, the knob's position still says which. */
 @media (forced-colors: active) {
   .lookup-enable > input[type="checkbox"],
-  input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
+  input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled) {
     forced-color-adjust: none;
     --switch-knob: CanvasText;
     border-color: CanvasText;
     background-color: Canvas;
   }
   .lookup-enable > input[type="checkbox"]:checked,
-  input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled):checked {
+  input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled):checked {
     --switch-knob: HighlightText;
     border-color: Highlight;
     background-color: Highlight;
   }
   .lookup-enable > input[type="checkbox"]:disabled,
-  input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-enabled):disabled {
+  input:is(.dict-enabled, .dict-kanji-click-only, .audio-enabled, .keybind-enabled-input, .user-script-enabled):disabled {
     --switch-knob: GrayText;
     border-color: GrayText;
     background-color: Canvas;
@@ -1177,6 +1189,7 @@ input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-ena
 }
 .dict-canonical,
 .dict-pinned,
+.dict-kanji-click-note,
 .dict-metadata,
 .dict-memory,
 .dict-update-status,
@@ -1190,6 +1203,9 @@ input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-ena
 }
 .dict-badge.is-empty {
   display: none;
+}
+.dict-kanji-click-note.is-unused {
+  color: var(--text);
 }
 .dict-update-status.is-available {
   color: var(--accent);
@@ -1210,19 +1226,41 @@ input:is(.dict-enabled, .audio-enabled, .keybind-enabled-input, .user-script-ena
 .dict-memory {
   flex-basis: 100%;
 }
-.dict-schedule {
+.dict-markers {
+  flex-basis: 100%;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--text-dim);
+  font-size: var(--font-caption);
+}
+.dict-marker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.dict-marker code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.dict-schedule,
+.dict-kanji-click {
   flex-basis: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 16px;
 }
-.dict-schedule label {
+.dict-schedule label,
+.dict-kanji-click label {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.dict-next-check {
+.dict-next-check,
+.dict-kanji-click-hint {
   color: var(--text-dim);
   font-size: var(--font-caption);
 }
@@ -1579,6 +1617,15 @@ textarea {
   margin: 0;
   padding: 0 56px var(--row-padding) 0;
 }
+/* Design's column is narrow beside its preview: a switch sits next to its label. */
+.design-controls .lookup-enable {
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  gap: 12px;
+}
+.design-controls .lookup-enable + .field-hint {
+  padding-inline: 48px 0;
+}
 /* An option for the action beside it (Start over), so a checkbox, not a switch. */
 .check-row {
   display: flex;
@@ -1663,7 +1710,7 @@ textarea {
   --status-color: var(--error);
 }
 #anki {
-  gap: 16px;
+  --card-gap: 16px;
 }
 #anki .field-hint { margin: 0; }
 #anki .section-heading .card-head h1,
@@ -2088,11 +2135,18 @@ textarea {
 }
 .anki-marker-option code {
   width: fit-content;
+  overflow-wrap: anywhere;
   padding: 0;
   background: transparent;
   color: inherit;
 }
-.anki-marker-option span {
+.anki-marker-dictionary {
+  overflow-wrap: anywhere;
+}
+.anki-marker-dictionary + code {
+  font-size: var(--font-caption);
+}
+.anki-marker-hint {
   color: var(--text-dim);
   font-size: var(--font-caption);
 }
@@ -2101,7 +2155,7 @@ textarea {
   outline-offset: -2px;
   background: var(--accent-soft);
 }
-.anki-marker-empty {
+.anki-marker-message {
   padding: 10px;
   color: var(--text-dim);
   font-size: var(--font-caption);
@@ -2142,6 +2196,9 @@ textarea {
   margin: 0;
   padding-top: 12px;
   border-top: 1px solid var(--border);
+}
+.anki-marker-reference > p + p {
+  margin-top: 8px;
 }
 .anki-audio-status {
   overflow-wrap: anywhere;
@@ -2210,29 +2267,40 @@ textarea {
   grid-row: 1 / 3;
   justify-self: end;
 }
+/* Two numbers that make one setting, with the hint both of them share. */
+.field-pair {
+  display: grid;
+  gap: 12px 16px;
+  padding: var(--row-padding) 0;
+  border-top: 1px solid var(--border);
+}
+.lookup-group .field-pair > .field {
+  padding: 0;
+  border-top: 0;
+}
+.field-pair > .field-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
 /*
- * In a narrow card (a phone, or Design beside its preview) a chooser or text
- * field goes under its label at full width, with its hint below it; a number
- * stays beside its label.
+ * In a narrow card (a phone, or Design beside its preview) every control goes
+ * under its label, with its hint below it.
  */
 @container (max-width: 560px) {
   .lookup-group .field:not(li *) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 16px;
-  }
-  .lookup-group .field:not(li *):has(select, textarea, input:is([type="text"], [type="url"], [type="password"], [type="search"])) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 6px;
   }
-  .lookup-group .field:not(li *):has(select, textarea, input:is([type="text"], [type="url"], [type="password"], [type="search"]))
-    > :not(.field-label, .field-hint) {
+  .lookup-group .field:not(li *) > :not(.field-label, .field-hint) {
     grid-column: 1;
     grid-row: 2;
     justify-self: stretch;
   }
-  .lookup-group .field:not(li *):has(select, textarea, input:is([type="text"], [type="url"], [type="password"], [type="search"]))
-    > .field-hint {
+  .lookup-group .field:not(li *) > .field-hint {
     grid-row: 3;
+  }
+  .field-pair {
+    grid-template-columns: repeat(2, minmax(0, 8em));
   }
 }
 .lookup-group input[type="number"] {
@@ -2249,15 +2317,33 @@ textarea {
 .field-hint,
 .suffix {
   color: var(--text-dim);
-  font-size: var(--font-caption);
+  font-size: var(--font-small);
 }
+/* A number and its unit are one field: the wrapper draws the box and its focus ring. */
 .input-suffix {
   display: flex;
   align-items: center;
-  gap: 8px;
+  width: fit-content;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
 .input-suffix input {
   flex: 0 0 auto;
+  min-height: calc(var(--control-height) - 2px);
+  padding-inline-end: 6px;
+  border: 0;
+  background: none;
+}
+.input-suffix input:focus-visible {
+  outline: 0;
+}
+.input-suffix:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.suffix {
+  padding-inline-end: 10px;
 }
 .frequency-order-controls,
 .activation-input-controls,
@@ -2311,7 +2397,7 @@ textarea {
     display: block;
     grid-column: 1 / -1;
     color: var(--text-dim);
-    font-size: var(--font-caption);
+    font-size: var(--font-small);
     overflow-wrap: anywhere;
   }
   .setup-resume,
@@ -2356,9 +2442,16 @@ textarea {
   .lookup-enable + .field-hint {
     padding-right: 0;
   }
-  /* A long title and "Unsaved changes…" do not fit one row on a phone. */
+  /* A long title and "Unsaved changes…" do not fit one row on a phone, so the
+     quiet status fills the gap under the introduction: the negative margins
+     take back its own height and gap, and the section never moves for it. */
   .card > .options-feedback-slot:has(#options-status.is-quiet) {
     position: static;
+    display: grid;
+    align-content: center;
+    height: var(--card-gap);
+    margin-block: calc(-1 * var(--card-gap));
+    line-height: 16px;
   }
   .settings-sidebar {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -2369,7 +2462,13 @@ textarea {
     padding: 24px 16px 40px;
   }
   .design-sample {
-    padding: 14px;
+    padding: 0 14px;
+  }
+  /* The scene takes the card's whole width, so its text shrinks less. */
+  .preview-viewport {
+    margin-inline: -14px;
+    border-inline: 0;
+    border-radius: 0;
   }
   .library-empty {
     padding: 32px 16px;

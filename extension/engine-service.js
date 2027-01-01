@@ -96,6 +96,8 @@ const MAX_LOOKUP_TEXT_BYTES = 4 * 1024;
 const MAX_MEDIA_DICTIONARY_BYTES = 1024;
 const MAX_MEDIA_PATH_BYTES = 4 * 1024;
 const UTF8 = new TextEncoder();
+// About how much of a dictionary a collection export reads at a time.
+const COLLECTION_ROW_BYTES = 1024 * 1024;
 
 const MEDIA_TYPES = {
   avif: "image/avif",
@@ -114,8 +116,10 @@ const MEDIA_TYPES = {
 // they need no turn in the queue either.
 // Segmentation is unqueued too: its handler serialises one engine turn per
 // chunk itself (hd_segment) and lets pending messages in between chunks, so a
-// hover's lookup runs between a page's chunks.
-const UNQUEUED = new Set(["hd_status", "hd_memory", "hd_debug_log", "hd_backup_release", "hd_import", "hd_segment", "hd_api_dictionary_read", "hd_api_dictionary_close"]);
+// hover's lookup runs between a page's chunks. A collection export does the same
+// for each piece of a dictionary it reads.
+const UNQUEUED = new Set(["hd_status", "hd_memory", "hd_debug_log", "hd_backup_release", "hd_import", "hd_segment", "hd_api_dictionary_read", "hd_api_dictionary_close",
+  "hd_collection_export"]);
 
 // A storage read-modify-write spans two messages, so another context can write
 // in between; the worker refuses the write when that happens and the change is
@@ -282,19 +286,30 @@ function languageLookupOptions(message) {
   };
 }
 
-function lookupArguments(message) {
+// A dictionary kept for clicked kanji (`kanjiClickOnly`) is left out of word
+// lookups and segments, its frequencies and pitches included. Clicks ask
+// through hd_lookup_dictionary and hd_kanji, which still read it. While no
+// loaded package is kept, the request is today's: no key is added.
+function wordLookupOptions(message) {
+  const options = languageLookupOptions(message);
+  if (!loadedPackages?.some((entry) => entry.kanjiClickOnly)) return options;
+  const read = loadedPackages.filter((entry) => !entry.kanjiClickOnly).map((entry) => entry.path);
+  return { ...options, dictionaries: options.dictionaries?.filter((path) => read.includes(path)) ?? read };
+}
+
+function lookupArguments(message, options = languageLookupOptions(message)) {
   return [
     boundedText(message.text, "lookup text", MAX_LOOKUP_TEXT_BYTES),
     clampInt(message.maxResults, 1, 256, DEFAULT_MAX_RESULTS),
     clampInt(message.scanLength, 1, 64, DEFAULT_SCAN_LENGTH),
-    lookupOptionsJson(message.options, languageLookupOptions(message)),
+    lookupOptionsJson(message.options, options),
   ];
 }
 
 function lookupGermanCompoundFallback(message, baseReply) {
   const word = leadingGermanWord(message.text);
   if (word.length < 7) return null;
-  const optionsJson = lookupOptionsJson(message.options, languageLookupOptions(message));
+  const optionsJson = lookupOptionsJson(message.options, wordLookupOptions(message));
   const probeCache = new Map();
   const hasEntry = (term) => {
     if (probeCache.has(term)) return probeCache.get(term);
@@ -1226,7 +1241,7 @@ function loadProfileCode() {
 // pack's personal package can be removed) and the backups (backup-state.js
 // reads the registry).
 const PROFILE_CODE_TYPES = new Set(["hd_profile_add", "hd_profile_remove", "hd_import", "hd_remove",
-  "hd_backup_export", "hd_backup_prepare", "hd_backup_auto_prepare", "hd_backup_restore", "hd_api_dictionary_open"]);
+  "hd_backup_export", "hd_backup_prepare", "hd_backup_auto_prepare", "hd_backup_restore", "hd_api_dictionary_open", "hd_collection_export"]);
 
 function readsProfileCode(type, message) {
   return PROFILE_CODE_TYPES.has(type) || message.profileId !== undefined || message.language !== undefined;
@@ -1821,6 +1836,7 @@ function trackLoaded(dictionaries, manifest = dictionaries) {
     title: text(dictionary.title),
     path: dictionary.path,
     kinds: packageKinds(dictionary),
+    kanjiClickOnly: dictionary.kanjiClickOnly === true,
     paged: loadsPaged(dictionary.path),
     indexPaged: engine.ccall("hdw_hash_index_paged", "number", ["string"], [dictionary.path]) === 1,
   }));
@@ -3832,9 +3848,9 @@ async function backupFileDirectory(create = false) {
   return (await navigator.storage.getDirectory()).getDirectoryHandle(BACKUP_FILE_DIRECTORY, { create });
 }
 
-async function writeBackupFile(write) {
+async function writeBackupFile(write, extension = "zip") {
   const directory = await backupFileDirectory(true);
-  const name = `${globalThis.crypto.randomUUID()}.zip`;
+  const name = `${globalThis.crypto.randomUUID()}.${extension}`;
   const handle = await directory.getFileHandle(name, { create: true });
   const output = await handle.createWritable();
   try {
@@ -3897,6 +3913,67 @@ function collectBackupFiles(root, prefix, assertPath, output) {
     else if ((stat.mode & 0o170000) === 0o100000) output.push({ path, data: backupFileData(absolute, stat.size) });
     else throw new Error(`Dictionary generation contains a non-file entry: ${path}`);
   }
+}
+
+// A package's rows in pieces, each read in an engine turn of its own so that
+// lookups run between them.
+async function* packageRows(path) {
+  await serialise(() => {
+    if (engine.ccall("hdw_rows_open", "number", ["string"], [path]) !== 1) throw new Error(lastError());
+  });
+  try {
+    while (true) {
+      await yieldToMessages();
+      const rows = await serialise(() => { // NOSONAR: the rows are read in order
+        const json = engine.ccall("hdw_rows_next", "string", ["number"], [COLLECTION_ROW_BYTES]);
+        throwIfEngineFailed("hdw_rows_next");
+        return parseJson(json, "hdw_rows_next");
+      });
+      if (rows.length === 0) return;
+      yield rows;
+    }
+  } finally {
+    engine.ccall("hdw_rows_close", null, [], []);
+  }
+}
+
+function collectionDictionary({ title, path }) {
+  const FS = engine.FS;
+  const readText = name => FS.readFile(`${path}/${name}`, { encoding: "utf8" });
+  const summary = parseJson(readText("index.json"), `${title}'s index.json`);
+  // Early engines kept the stylesheet in its own file.
+  if (!summary.styles && exists(`${path}/styles.css`)) summary.styles = readText("styles.css");
+  let media = null;
+  if (exists(`${path}/media.bin`)) {
+    const { size } = FS.stat(`${path}/media.bin`);
+    const data = backupFileData(`${path}/media.bin`, size);
+    media = { size, read: async (offset, length) => (data instanceof Blob
+      ? new Uint8Array(await data.slice(offset, offset + length).arrayBuffer()) : data.readUint8Array(offset, length)) };
+  }
+  return { title, summary, media, mediaType, rows: () => packageRows(path) };
+}
+
+// Every installed dictionary but the personal ones, disabled ones too, as one
+// file Yomitan's Import Dictionary Collection reads (docs/yomitan-collection.md).
+async function exportYomitanCollection() {
+  const [{ writeYomitanCollection }, { state }] = await Promise.all([
+    import("./yomitan-collection-export.js"), requestDictionaryStorage(),
+  ]);
+  const dictionaries = (state?.dictionaries ?? []).filter(({ title }) => !isPersonalDictionaryTitle(title));
+  if (dictionaries.length === 0) throw new Error("There are no imported dictionaries to export.");
+  if (dictionaries.some(dictionary => dictionaryRoot(dictionary) === null)) {
+    throw new Error("Cannot export an invalid dictionary path.");
+  }
+  const write = output => writeYomitanCollection(dictionaries.map(collectionDictionary), output);
+  if (storageBackend === "opfs") {
+    return writeBackupFile(async output => {
+      await write(part => output.write(part));
+      await output.close();
+    }, "json");
+  }
+  const parts = [];
+  await write(part => { parts.push(new Blob([part])); });
+  return { name: null, file: new Blob(parts, { type: "application/json" }) };
 }
 
 async function discardPreparedBackup() {
@@ -4115,7 +4192,19 @@ function assertLegacyRemoval(state, message, target) {
   if (user) throw new Error(`This dictionary is used by ${languageName(user[0])} on the linked Hachidori. Remove it there.`);
 }
 
+// An export's URL, which hd_backup_release frees with its temporary file.
+function ownedExport({ name, file }) {
+  const blobUrl = URL.createObjectURL(file);
+  backupUrls.set(blobUrl, name);
+  return { blobUrl, size: file.size };
+}
+
 const HANDLERS = {
+  async hd_collection_export() {
+    await serialise(ensureLoaded);
+    return ownedExport(await exportYomitanCollection());
+  },
+
   async hd_backup_export() {
     await ensureLoaded();
     const [{ createBackupArchive, assertBackupPath }, { assertBackupProfiles, assertBackupSnapshot }] = await Promise.all([
@@ -4133,9 +4222,7 @@ const HANDLERS = {
     const exported = storageBackend === "opfs"
       ? await writeBackupFile(output => createBackupArchive(snapshot, files, lookupStatsRows, undefined, output, profiles))
       : { name: null, file: await createBackupArchive(snapshot, files, lookupStatsRows, undefined, undefined, profiles) };
-    const blobUrl = URL.createObjectURL(exported.file);
-    backupUrls.set(blobUrl, exported.name);
-    return { blobUrl, size: exported.file.size };
+    return ownedExport(exported);
   },
 
   async hd_backup_release(message) {
@@ -4328,7 +4415,7 @@ const HANDLERS = {
       "hdw_lookup",
       "string",
       ["string", "number", "number", "string"],
-      lookupArguments(message),
+      lookupArguments(message, wordLookupOptions(message)),
     );
     throwIfEngineFailed("hdw_lookup");
     const reply = withDefinitionTags(firstResults(withoutPersonalDictionary(
@@ -4352,7 +4439,7 @@ const HANDLERS = {
     // (withoutPersonalDictionary), so the split leaves its words out as well.
     const options = lookupOptionsJson(message.options, {
       ...(message.options?.personalDictionary === false ? { excludedDictionary: personalTitle(message) } : {}),
-      ...languageLookupOptions(message),
+      ...wordLookupOptions(message),
     });
     // Every chunk is checked before the first engine turn. A lone surrogate (a
     // pair split across two text nodes) becomes U+FFFD, one code unit for one,
