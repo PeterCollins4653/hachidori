@@ -76,7 +76,7 @@
     caretRangeAt, collectScanEntries, collectSentenceSources, computedStyleFor, expandCandidateAnchor, glyphAtPoint,
     hasVisibleContent, isEditingElement, isHiddenElement, isJapaneseToken, isLanguageToken, isScannableElement,
     isScannableTextNode, isWordLanguageToken, rangeOffsetWithin, rawMatchedText, refineSentence, runEntries, sameAnchorNode,
-    selectionSentence, sentenceMatchedText, sourceOffset, textBlocks, textRuns, withSentence, wordStart,
+    selectionSentence, sentenceMatchedText, sourceOffset, subtitleCueSentence, textBlocks, textRuns, withSentence, wordStart,
   } = globalThis.HDContent.createPageScanner({ isOurNode });
   const MODIFIER_PROPERTIES = new Map([
     ["Shift", "shiftKey"],
@@ -1490,6 +1490,7 @@
     } catch {
       return null;
     }
+    const cueSentence = subtitleCueSentence(first.node, first.offset, styleCache, rules.lineJoiner);
     return withSentence({
       anchor: first.node.parentElement,
       anchorRange,
@@ -1499,6 +1500,7 @@
       sourceElements,
       vertical: computedStyleFor(first.node.parentElement, styleCache)
         .writingMode.startsWith("vertical"),
+      ...(cueSentence ?? {}),
       ...profileCandidateFields(reading),
     }, matchStart, first.sourceLength, styleCache);
   }
@@ -1650,7 +1652,7 @@
       sourceDepth: -1,
       sourceElements: [anchor],
       vertical: computedStyleFor(anchor, styleCache).writingMode.startsWith("vertical"),
-      ...selectionSentence(range, styleCache),
+      ...selectionSentence(range, styleCache, rules.lineJoiner),
       ...profileCandidateFields(reading),
     }, rangeOffsetWithin(anchor, range.startContainer, range.startOffset), rawSelectionText.length, styleCache);
   }

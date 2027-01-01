@@ -66,6 +66,11 @@
     ]);
     const EDITING_TAGS = new Set(["button", "input", "select", "textarea"]);
     const EDITING_SELECTOR = [...EDITING_TAGS, "[contenteditable]"].join(",");
+    // asbplayer renders each cue in its own element (data-asb-subtitle-key /
+    // index / copy-cue or per-track [data-track]) inside .asbplayer-subtitles.
+    // Matching the inner cue first keeps dual tracks separate.
+    const ASBPLAYER_CUE_SELECTOR =
+      "[data-asb-subtitle-key], [data-asb-subtitle-index], [data-asb-subtitle-copy-cue], .asbplayer-subtitles [data-track]";
     // A whitespace-only text node with a line break separates blocks in the
     // source ("</p>\n<p>", an overlay's block separator) and ends the sentence.
     const BLOCK_SEPARATOR_PATTERN = /^\s*[\n\r]\s*$/u;
@@ -348,6 +353,83 @@
       return text;
     }
 
+    function asbplayerSubtitleCue(element) {
+      if (!element || typeof element.closest !== "function") return null;
+      return element.closest(ASBPLAYER_CUE_SELECTOR) ?? element.closest(".asbplayer-subtitles");
+    }
+
+    /**
+     * Collects the entire visible text of an asbplayer subtitle cue verbatim,
+     * joining physical line breaks (\n, <br>, nested line blocks) with
+     * `lineJoiner` while tracking `start` (and optional `end`) offsets in the
+     * joined sentence.
+     */
+    function collectCueSentence(cue, styleCache, lineJoiner, locate) {
+      const lines = [{ text: "", start: null, end: null }];
+      let lastBlock = null;
+      const startNewLine = () => {
+        lines.push({ text: "", start: null, end: null });
+        lastBlock = null;
+      };
+      const appendSlice = (node, sliceStart, sliceEnd) => {
+        const line = lines[lines.length - 1];
+        const lineOffset = line.text.length;
+        line.text += (node.nodeValue || "").slice(sliceStart, sliceEnd);
+        locate(line, lineOffset, node, sliceStart, sliceEnd);
+      };
+      const walker = createScanWalker(cue, styleCache);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.nodeType !== Node.TEXT_NODE) {
+          if (node.localName === "br") startNewLine();
+          continue;
+        }
+        const block = blockAncestor(node.parentElement, styleCache);
+        if (lastBlock !== null && block !== lastBlock && lines[lines.length - 1].text.length > 0) {
+          lines.push({ text: "", start: null, end: null });
+        }
+        lastBlock = block;
+        const raw = node.nodeValue || "";
+        let sliceStart = 0;
+        for (const match of raw.matchAll(/\r\n|\r|\n/gu)) {
+          appendSlice(node, sliceStart, match.index);
+          startNewLine();
+          sliceStart = match.index + match[0].length;
+        }
+        appendSlice(node, sliceStart, raw.length);
+      }
+      const joiner = typeof lineJoiner === "string" ? lineJoiner : "";
+      let joined = "";
+      let start = null;
+      let end = null;
+      for (const line of lines) {
+        const trimmed = line.text.trim();
+        if (!trimmed) continue;
+        const leading = line.text.length - line.text.trimStart().length;
+        if (joined.length > 0) joined += joiner;
+        const base = joined.length;
+        joined += trimmed;
+        if (line.start !== null && start === null) {
+          start = base + Math.max(0, Math.min(trimmed.length, line.start - leading));
+        }
+        if (line.end !== null) {
+          end = base + Math.max(0, Math.min(trimmed.length, line.end - leading));
+        }
+      }
+      return start === null ? null : { sentenceSource: joined, start, end };
+    }
+
+    function subtitleCueSentence(targetNode, targetOffset, styleCache, lineJoiner = "") {
+      const cue = asbplayerSubtitleCue(targetNode?.parentElement);
+      if (!cue) return null;
+      const collected = collectCueSentence(cue, styleCache, lineJoiner, (line, lineOffset, node, sliceStart, sliceEnd) => {
+        if (node === targetNode && targetOffset >= sliceStart && targetOffset <= sliceEnd && line.start === null) {
+          line.start = lineOffset + (targetOffset - sliceStart);
+        }
+      });
+      if (!collected) return null;
+      return { sentenceSource: collected.sentenceSource, sentenceOffset: collected.start, wholeSentence: true };
+    }
+
     /**
      * Completes a candidate with its raw source coordinates and its sentence.
      * `sourceText` is the text of `sourceElements` and `sourceOffset` the match's
@@ -365,6 +447,11 @@
     }
 
     function refineSentence(candidate, matchLength) {
+      if (candidate.wholeSentence === true) {
+        candidate.sentence = candidate.sentenceSource;
+        candidate.matchOffset = candidate.selectionOffset ?? candidate.sentenceOffset ?? candidate.sourceOffset;
+        return candidate;
+      }
       // An exact selection's match is the selection, where selectionSentence put
       // it. A candidate of a language pack carries the pack's sentence rules
       // (docs/languages.md 8.4); without them, today's tables.
@@ -408,9 +495,30 @@
      * `selectionOffset` and `selectionLength` place the selection in
      * `sentenceSource`.
      */
-    function selectionSentence(range, styleCache) {
+    function selectionSentence(range, styleCache, lineJoiner = "") {
       const first = firstSelectedGlyph(range, styleCache);
       if (!first) return { sentenceSource: "", selectionOffset: 0, selectionLength: 0 };
+      const cue = asbplayerSubtitleCue(first.node.parentElement);
+      if (cue) {
+        const collected = collectCueSentence(cue, styleCache, lineJoiner, (line, lineOffset, node, sliceStart, sliceEnd) => {
+          if (node === first.node && first.offset >= sliceStart && first.offset <= sliceEnd && line.start === null) {
+            line.start = lineOffset + (first.offset - sliceStart);
+          }
+          const selected = selectedSpan(range, node);
+          if (!selected) return;
+          const overlapStart = Math.max(selected.start, sliceStart);
+          const overlapEnd = Math.min(selected.end, sliceEnd);
+          if (overlapEnd > overlapStart) line.end = lineOffset + (overlapEnd - sliceStart);
+        });
+        if (collected && collected.end !== null) {
+          return {
+            sentenceSource: collected.sentenceSource,
+            selectionOffset: collected.start,
+            selectionLength: Math.max(0, collected.end - collected.start),
+            wholeSentence: true,
+          };
+        }
+      }
       const sources = collectSentenceSources(first.node, document.body, styleCache);
       let start = 0;
       let end = 0;
@@ -826,7 +934,7 @@
       hasVisibleContent, isEditingElement, isHiddenElement, isJapaneseToken, isLanguageToken, isScannableElement,
       isWordLanguageToken,
       isScannableTextNode, rangeOffsetWithin, rawMatchedText, refineSentence, runEntries, sameAnchorNode,
-      selectionSentence, sentenceMatchedText, sourceOffset, textBlocks, textRuns, withSentence, wordStart,
+      selectionSentence, sentenceMatchedText, sourceOffset, subtitleCueSentence, textBlocks, textRuns, withSentence, wordStart,
     };
   }
 
