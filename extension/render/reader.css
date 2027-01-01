@@ -1393,7 +1393,7 @@ html[data-hoshidicts-theme="girlypop"],
 .gsm-hoshidicts-headword[hidden],
 .gsm-hoshidicts-primary-header[data-shown-result] > .gsm-hoshidicts-entry-actions
   > :is(.gsm-hoshidicts-mine-button,
-.gsm-hoshidicts-view-note-button, .gsm-hoshidicts-view-note-button, .gsm-hoshidicts-audio-control, .gsm-hoshidicts-word-status-button) {
+.gsm-hoshidicts-view-note-button, .gsm-hoshidicts-audio-control, .gsm-hoshidicts-pick-clear, .gsm-hoshidicts-word-status-button) {
   display: none;
 }
 
@@ -3689,3 +3689,193 @@ html {
   border-top: 1px solid var(--hoshidicts-border);
 }
 /* === HACHIDORI KO: YOMITAN-STYLE POPUP END === */
+
+/* === SELECTIVE MEANING PICKING === */
+.definition-item[data-hd-pickable] {
+  padding-inline-end: 26px;
+  padding-inline-start: 4px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.gsm-hoshidicts-glossary-content [data-hd-pick-sense-anchor] {
+  position: relative;
+  padding-inline-end: 26px;
+}
+
+.gsm-hoshidicts-glossary-content [data-hd-pick-sense] {
+  padding-inline-start: 5px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 4px;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.gsm-hoshidicts-pick-button {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--hoshidicts-border-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hoshidicts-text-muted);
+  cursor: pointer;
+  opacity: 0.68;
+  user-select: none;
+  transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.gsm-hoshidicts-pick-button .hd-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.gsm-hoshidicts-pick-button:hover,
+.gsm-hoshidicts-pick-button:focus-visible {
+  opacity: 1;
+  border-color: var(--hoshidicts-accent);
+  color: var(--hoshidicts-accent);
+}
+
+.gsm-hoshidicts-pick-button:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+.gsm-hoshidicts-pick-button[aria-pressed="true"] {
+  opacity: 1;
+  border-color: var(--hoshidicts-accent);
+  background: var(--hoshidicts-accent);
+  color: var(--hoshidicts-accent-contrast);
+}
+
+:host([data-hoshidicts-theme="high-contrast"]) .gsm-hoshidicts-pick-button {
+  opacity: 1;
+}
+
+/* Per-card visual preview: unpicked rows/senses inside a card with picks dim
+ * gently while picked items and shared parent headers stay full brightness. */
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item:not([data-hd-pick]) {
+  opacity: 0.38;
+}
+
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item:not([data-hd-pick]):hover {
+  opacity: 0.78;
+}
+
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="selected"] {
+  border-inline-start-color: var(--hoshidicts-accent);
+  background: color-mix(in srgb, var(--hoshidicts-accent) 11%, transparent);
+}
+
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense]:not([data-hd-pick="selected"]) {
+  opacity: 0.38;
+}
+
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense]:not([data-hd-pick="selected"]):hover {
+  opacity: 0.78;
+}
+
+.gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense][data-hd-pick="selected"] {
+  border-inline-start-color: var(--hoshidicts-accent);
+  background: color-mix(in srgb, var(--hoshidicts-accent) 13%, transparent);
+}
+
+/* Compact "N picked ×" clear pill mounted lazily in the action row. */
+.gsm-hoshidicts-pick-clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--hoshidicts-accent) 55%, var(--hoshidicts-border));
+  border-radius: 999px;
+  background: var(--hoshidicts-accent-soft);
+  color: var(--text-color);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+.gsm-hoshidicts-pick-clear .hd-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.gsm-hoshidicts-pick-clear:hover,
+.gsm-hoshidicts-pick-clear:focus-visible {
+  border-color: var(--hoshidicts-accent);
+  background: color-mix(in srgb, var(--hoshidicts-accent) 24%, transparent);
+}
+
+.gsm-hoshidicts-pick-clear:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 1px;
+}
+
+/* Compact glossaries render plain li.gloss-item inline; hide inline sub-sense
+ * buttons so ` | ` wrapping stays intact while row-level picking keeps working. */
+:host([data-hoshidicts-glossary-layout="compact"]) .gloss-item[data-hd-pick-sense-anchor] {
+  padding-inline-end: 0;
+  padding-inline-start: 0;
+  border-inline-start: 0;
+}
+
+:host([data-hoshidicts-glossary-layout="compact"]) .gloss-item > .gsm-hoshidicts-pick-sense {
+  display: none;
+}
+
+/* Keep row pick toggles obscured alongside blurred definitions. */
+.gsm-hoshidicts-definitions[data-definition-blur-state="pending"] .gsm-hoshidicts-pick-row,
+.gsm-hoshidicts-definitions[data-definition-blur-state="blurred"] .gsm-hoshidicts-pick-row {
+  filter: blur(5px);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .definition-item[data-hd-pickable],
+  .gsm-hoshidicts-glossary-content [data-hd-pick-sense],
+  .gsm-hoshidicts-pick-button {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .gsm-hoshidicts-pick-button,
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item:not([data-hd-pick]),
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense]:not([data-hd-pick="selected"]) {
+    opacity: 1;
+  }
+
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item:not([data-hd-pick]),
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense]:not([data-hd-pick="selected"]) {
+    color: GrayText;
+  }
+
+  .gsm-hoshidicts-pick-button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .gsm-hoshidicts-pick-button[aria-pressed="true"] .hd-icon {
+    forced-color-adjust: none;
+    background: HighlightText;
+  }
+
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="selected"],
+  .gsm-hoshidicts-glossary-card[data-hd-has-picks="true"] .definition-item[data-hd-pick="partial"] [data-hd-pick-sense][data-hd-pick="selected"] {
+    border-inline-start-color: Highlight;
+    background: transparent;
+  }
+}

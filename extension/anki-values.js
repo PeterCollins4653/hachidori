@@ -358,5 +358,17 @@ export async function buildAnkiFields(request, templates, { definition, audio = 
   // Only glossary/resource values need asynchronous settlement. Ordinary text
   // and frequency templates should not create a promise per field and marker.
   if (pending.length) await Promise.all(pending);
-  return Object.fromEntries(planned.map(({ field, template, markers }) => [field, renderAnkiTemplate(template.value, markers)]));
+  let preferredMarkers = null;
+  if (Array.isArray(request.pickedDictionaries) && request.pickedDictionaries.length > 0 && glossaries) {
+    const picked = new Set(request.pickedDictionaries);
+    const preferred = new Set();
+    for (const [name, spec] of glossaries) {
+      if (picked.has(spec.dictionary)) preferred.add(name);
+    }
+    if (preferred.size > 0) preferredMarkers = preferred;
+  }
+  return Object.fromEntries(planned.map(({ field, template, markers }) => [
+    field,
+    renderAnkiTemplate(template.value, markers, preferredMarkers),
+  ]));
 }

@@ -267,9 +267,15 @@ export function createAnkiDefinitionRenderer(document, request, filenameFor,
     return { root, list, rtlRules, mixed };
   }
 
+  const pickedDictionaries = new Set(Array.isArray(request.pickedDictionaries) ? request.pickedDictionaries : []);
   return async ({ dictionary, firstOnly = false, brief = false, noDictionary = false, plain = false }) => {
     let selected = [...groups].filter(([name]) => dictionary === undefined || name === dictionary);
-    if (firstOnly) selected = selected.slice(0, 1);
+    if (firstOnly) {
+      const picked = pickedDictionaries.size > 0
+        ? selected.find(([name]) => pickedDictionaries.has(name))
+        : null;
+      selected = picked ? [picked] : selected.slice(0, 1);
+    }
     if (!selected.length) return "";
     if (plain) return plainDefinition(selected, noDictionary);
     const pending = [];

@@ -2760,6 +2760,8 @@
     // current entry to each one the animation passes.
     let scrollTarget = null;
     let shownResult = null;
+    // Per-lookup map from exact glossary row object -> "all" | Set<senseIndex>.
+    let activePicks = new Map();
     const entryNodes = () => [...contentScroll.querySelectorAll(
       ":scope > .gsm-hoshidicts-tab-panel > .gsm-hoshidicts-entry, :scope > .gsm-hoshidicts-kanji-entry")];
     contentScroll.addEventListener("click", event => {
@@ -2984,6 +2986,8 @@
       // A retained lookup toolbar must not keep another result's actions.
       shownResult?.release();
       shownResult = null;
+      activePicks.clear();
+      currentNoteControls?.actions?.querySelector(":scope > .gsm-hoshidicts-pick-clear")?.remove();
       if (!preserveViewControls) {
         currentNoteControls?.close(false);
         currentNoteControls = null;
@@ -3020,6 +3024,7 @@
       if (!popup.contains(focused)) return null;
       if (focused.matches('[role="tab"]')) return '[role="tab"][aria-selected="true"]';
       if (focused.matches(".gsm-hoshidicts-kanji-back")) return ".gsm-hoshidicts-kanji-back";
+      if (focused.matches(".gsm-hoshidicts-pick-clear")) return ".gsm-hoshidicts-pick-clear";
       return focused;
     }
 
@@ -3548,7 +3553,10 @@
       header.appendChild(headword);
       const actions = primary && noteControls ? noteControls.actions : documentRef.createElement("div");
       if (!primary || !noteControls) configureEntryActions(actions, "Entry actions");
-      if (primary && noteControls) actions.querySelector(".gsm-hoshidicts-audio-control")?.remove();
+      if (primary && noteControls) {
+        actions.querySelector(".gsm-hoshidicts-audio-control")?.remove();
+        actions.querySelector(":scope > .gsm-hoshidicts-pick-clear")?.remove();
+      }
       for (const previous of actions.querySelectorAll(
         ":scope > .gsm-hoshidicts-popup-close, :scope > .gsm-hoshidicts-kanji-back"
       )) previous.remove();
@@ -3663,7 +3671,7 @@
       const shownParts = index => index > 0
         ? [entryMetadata[index].header.headword, entryMetadata[index].header.mining.actions]
         : [entryMetadata[0].header.headword, ...lookupActions.querySelectorAll(":scope > .gsm-hoshidicts-mine-button, "
-          + ":scope > .gsm-hoshidicts-audio-control, :scope > .gsm-hoshidicts-word-status-button")];
+          + ":scope > .gsm-hoshidicts-audio-control, :scope > .gsm-hoshidicts-pick-clear, :scope > .gsm-hoshidicts-word-status-button")];
 
       function showEntry(index, moveFocus = true) {
         const focused = popup.getRootNode().activeElement;
@@ -3881,12 +3889,281 @@
         entryMetadata.push({ header: renderedHeader, metadata, grammarRow, entry });
 
         const groupedGlossaries = new Map();
+        const rowAnalyses = new Map();
+        const rowHanjaInfo = new Map();
         for (const glossary of result.term.glossaries) {
           if (!groupedGlossaries.has(glossary.dictionary)) {
             groupedGlossaries.set(glossary.dictionary, []);
           }
           groupedGlossaries.get(glossary.dictionary).push(glossary);
+          rowAnalyses.set(glossary, analyzeGlossarySenses(glossary.glossary));
+          rowHanjaInfo.set(glossary, extractRowHanjaInfo(glossary.glossary));
         }
+        const multiMeaning = result.term.glossaries.length > 1
+          || [...rowAnalyses.values()].some(Boolean);
+        const cardControls = [];
+        const autoPickedHanja = new Set();
+        let hanjaManualOverride = false;
+        let pickClearButton = null;
+
+        function createPickButton(className, label, onToggle) {
+          const button = documentRef.createElement("button");
+          button.type = "button";
+          button.className = `gsm-hoshidicts-pick-button ${className}`;
+          button.lang = "en";
+          button.dir = "ltr";
+          button.setAttribute("aria-pressed", "false");
+          button.setAttribute("aria-label", label);
+          button.title = label;
+          const icon = documentRef.createElement("span");
+          icon.className = "hd-icon";
+          icon.dataset.icon = "checkmark";
+          icon.setAttribute("aria-hidden", "true");
+          button.appendChild(icon);
+          button.addEventListener("click", () => {
+            currentEntry = entry;
+            dictionaryNavigation = null;
+            onToggle();
+          });
+          return button;
+        }
+
+        function focusAfterClear() {
+          const actions = renderedHeader.mining.actions;
+          const target = actions.querySelector(
+            ":scope > .gsm-hoshidicts-mine-button:not([hidden]):not(:disabled), "
+            + ":scope > .gsm-hoshidicts-audio-control > .gsm-hoshidicts-audio-button:not([hidden]):not(:disabled)"
+          );
+          target?.focus({ preventScroll: true });
+        }
+
+        function syncAutoHanjaPicks() {
+          if (hanjaManualOverride) return;
+          for (const row of autoPickedHanja) activePicks.delete(row);
+          autoPickedHanja.clear();
+          const pickedSources = result.term.glossaries.filter(glossary => {
+            if (rowHanjaInfo.get(glossary)?.isHanjaDict) return false;
+            const pick = activePicks.get(glossary);
+            return pick === "all" || (pick instanceof Set && pick.size > 0);
+          });
+          if (pickedSources.length === 0) return;
+          for (const matched of matchHanjaGlossaries(result.term.glossaries, pickedSources, rowHanjaInfo)) {
+            if (!activePicks.has(matched)) {
+              activePicks.set(matched, "all");
+              autoPickedHanja.add(matched);
+            }
+          }
+        }
+
+        function syncEntryPicks() {
+          if (!multiMeaning) return;
+          let totalPicked = 0;
+          let manualPicked = 0;
+          for (const cardControl of cardControls) {
+            let cardHasPicks = false;
+            for (const rowControl of cardControl.rows) {
+              const pick = activePicks.get(rowControl.glossary);
+              if (pick === "all") {
+                cardHasPicks = true;
+                totalPicked += 1;
+                if (!autoPickedHanja.has(rowControl.glossary)) manualPicked += 1;
+              } else if (pick instanceof Set && pick.size > 0) {
+                cardHasPicks = true;
+                totalPicked += pick.size;
+                manualPicked += pick.size;
+              }
+            }
+            if (cardHasPicks) cardControl.card.dataset.hdHasPicks = "true";
+            else delete cardControl.card.dataset.hdHasPicks;
+
+            for (const rowControl of cardControl.rows) {
+              const pick = activePicks.get(rowControl.glossary);
+              const isAll = pick === "all";
+              const isPartial = pick instanceof Set && pick.size > 0;
+              if (isAll) rowControl.definition.dataset.hdPick = "selected";
+              else if (isPartial) rowControl.definition.dataset.hdPick = "partial";
+              else delete rowControl.definition.dataset.hdPick;
+
+              if (rowControl.rowButton) {
+                rowControl.rowButton.setAttribute("aria-pressed", String(isAll));
+                const rowLabel = isAll
+                  ? `Deselect entry ${rowControl.rowNumber} for Anki`
+                  : `Select entry ${rowControl.rowNumber} for Anki`;
+                rowControl.rowButton.setAttribute("aria-label", rowLabel);
+                rowControl.rowButton.title = rowLabel;
+              }
+              for (const [senseIndex, group] of rowControl.senseGroups.entries()) {
+                const sensePicked = isAll || (isPartial && pick.has(senseIndex));
+                group.button.setAttribute("aria-pressed", String(sensePicked));
+                const senseLabel = sensePicked
+                  ? `Deselect meaning ${senseIndex + 1} for Anki`
+                  : `Select meaning ${senseIndex + 1} for Anki`;
+                group.button.setAttribute("aria-label", senseLabel);
+                group.button.title = senseLabel;
+                for (const node of group.nodes) {
+                  if (isPartial && pick.has(senseIndex)) node.dataset.hdPick = "selected";
+                  else delete node.dataset.hdPick;
+                }
+              }
+            }
+          }
+
+          if (totalPicked === 0) {
+            autoPickedHanja.clear();
+            hanjaManualOverride = false;
+            if (pickClearButton) {
+              const hadFocus = popup.getRootNode().activeElement === pickClearButton;
+              pickClearButton.remove();
+              pickClearButton = null;
+              if (hadFocus) focusAfterClear();
+            }
+            return;
+          }
+
+          if (!pickClearButton) {
+            pickClearButton = documentRef.createElement("button");
+            pickClearButton.type = "button";
+            pickClearButton.className = "gsm-hoshidicts-pick-clear";
+            pickClearButton.lang = "en";
+            pickClearButton.dir = "ltr";
+            const textNode = documentRef.createElement("span");
+            textNode.className = "gsm-hoshidicts-pick-clear-label";
+            const icon = documentRef.createElement("span");
+            icon.className = "hd-icon";
+            icon.dataset.icon = "dismiss";
+            icon.setAttribute("aria-hidden", "true");
+            pickClearButton.append(textNode, icon);
+            pickClearButton.addEventListener("click", () => {
+              currentEntry = entry;
+              dictionaryNavigation = null;
+              for (const glossary of result.term.glossaries) activePicks.delete(glossary);
+              autoPickedHanja.clear();
+              hanjaManualOverride = false;
+              syncEntryPicks();
+            });
+            const actions = renderedHeader.mining.actions;
+            const audioControl = actions.querySelector(":scope > .gsm-hoshidicts-audio-control");
+            if (audioControl) audioControl.after(pickClearButton);
+            else actions.append(pickClearButton);
+          }
+          const matchedHanjaLabels = [...autoPickedHanja]
+            .map(row => rowHanjaInfo.get(row)?.variants?.join("/"))
+            .filter(Boolean);
+          const clearText = autoPickedHanja.size > 0 && manualPicked > 0
+            ? `${manualPicked} + Hanja`
+            : `${totalPicked} picked`;
+          const clearAria = autoPickedHanja.size > 0 && manualPicked > 0
+            ? `Clear ${manualPicked} selected ${manualPicked === 1 ? "meaning" : "meanings"} and auto-matched Hanja${matchedHanjaLabels.length ? ` (${matchedHanjaLabels.join(", ")})` : ""}`
+            : `Clear ${totalPicked} selected ${totalPicked === 1 ? "meaning" : "meanings"}`;
+          pickClearButton.querySelector(".gsm-hoshidicts-pick-clear-label").textContent = clearText;
+          pickClearButton.setAttribute("aria-label", clearAria);
+          pickClearButton.title = clearAria;
+        }
+
+        function toggleRowPick(glossary) {
+          const isHanja = rowHanjaInfo.get(glossary)?.isHanjaDict === true;
+          if (activePicks.get(glossary) === "all") activePicks.delete(glossary);
+          else activePicks.set(glossary, "all");
+          if (isHanja) {
+            autoPickedHanja.delete(glossary);
+            hanjaManualOverride = true;
+          } else {
+            syncAutoHanjaPicks();
+          }
+          syncEntryPicks();
+        }
+
+        function toggleSensePick(glossary, senseIndex, senseCount) {
+          const current = activePicks.get(glossary);
+          if (current === "all") {
+            const next = new Set();
+            for (let index = 0; index < senseCount; index += 1) {
+              if (index !== senseIndex) next.add(index);
+            }
+            if (next.size > 0) activePicks.set(glossary, next);
+            else activePicks.delete(glossary);
+          } else if (current instanceof Set) {
+            if (current.has(senseIndex)) {
+              current.delete(senseIndex);
+              if (current.size === 0) activePicks.delete(glossary);
+            } else {
+              current.add(senseIndex);
+              if (current.size >= senseCount) activePicks.set(glossary, "all");
+            }
+          } else {
+            activePicks.set(glossary, new Set([senseIndex]));
+          }
+          syncAutoHanjaPicks();
+          syncEntryPicks();
+        }
+
+        function attachSubSensePickers(contentRoot, analysis, rowControl) {
+          if (!analysis) return;
+          const groups = [];
+          if (analysis.kind === "items") {
+            const list = contentRoot.querySelector(":scope > ul.gloss-list");
+            const items = list ? [...list.children].filter(child => child.matches("li.gloss-item")) : [];
+            if (items.length !== analysis.count) return;
+            items.forEach((item, senseIndex) => {
+              item.dataset.hdPickSense = String(senseIndex);
+              item.dataset.hdPickSenseAnchor = "";
+              const button = createPickButton(
+                "gsm-hoshidicts-pick-sense",
+                `Select meaning ${senseIndex + 1} for Anki`,
+                () => toggleSensePick(rowControl.glossary, senseIndex, analysis.count)
+              );
+              item.appendChild(button);
+              groups.push({ button, nodes: [item] });
+            });
+          } else {
+            const glossContent = contentRoot.querySelector(":scope > ul.gloss-list > li.gloss-item > .gloss-content.structured-content");
+            if (!glossContent) return;
+            let container = glossContent;
+            if (analysis.wrapped) {
+              const first = glossContent.firstElementChild;
+              if (!first || first.localName !== "div") return;
+              container = first;
+            }
+            const children = [...container.children];
+            if (analysis.kind === "ol") {
+              const list = children[analysis.elementOffset];
+              if (!list || list.localName !== "ol") return;
+              const items = [...list.children];
+              if (items.length !== analysis.count || items.some(item => item.localName !== "li")) return;
+              items.forEach((item, senseIndex) => {
+                item.dataset.hdPickSense = String(senseIndex);
+                item.dataset.hdPickSenseAnchor = "";
+                const button = createPickButton(
+                  "gsm-hoshidicts-pick-sense",
+                  `Select meaning ${senseIndex + 1} for Anki`,
+                  () => toggleSensePick(rowControl.glossary, senseIndex, analysis.count)
+                );
+                item.appendChild(button);
+                groups.push({ button, nodes: [item] });
+              });
+            } else if (analysis.kind === "sections") {
+              for (const section of analysis.sections) {
+                const anchor = children[section.anchorElementOffset];
+                if (!anchor || anchor.localName !== "div" || anchor.dataset.scContent !== "h") return;
+              }
+              analysis.sections.forEach((section, senseIndex) => {
+                const anchor = children[section.anchorElementOffset];
+                const nodes = section.elementOffsets.map(offset => children[offset]).filter(Boolean);
+                for (const node of nodes) node.dataset.hdPickSense = String(senseIndex);
+                anchor.dataset.hdPickSenseAnchor = "";
+                const button = createPickButton(
+                  "gsm-hoshidicts-pick-sense",
+                  `Select meaning ${senseIndex + 1} for Anki`,
+                  () => toggleSensePick(rowControl.glossary, senseIndex, analysis.count)
+                );
+                anchor.appendChild(button);
+                groups.push({ button, nodes });
+              });
+            }
+          }
+          rowControl.senseGroups = groups;
+        }
+
         const glossaryGrid = documentRef.createElement("div");
         glossaryGrid.className = "gsm-hoshidicts-glossary-grid";
         for (const [dictionary, glossaries] of groupedGlossaries) {
@@ -3894,6 +4171,8 @@
           // inside its own content collapse.
           const card = documentRef.createElement("div");
           card.className = "gsm-hoshidicts-glossary-card";
+          const cardControl = { card, dictionary, rows: [] };
+          cardControls.push(cardControl);
           // The dictionary's direction and default language hold its whole block (10.2).
           if (marked) setAttributes(card, language.glossaryAttributes(dictionary, result));
           const direction = marked ? language.dictionaryDirection(dictionary, result) : undefined;
@@ -3910,6 +4189,25 @@
             definition.className = "definition-item";
             definition.dataset.dictionary = dictionary;
             definition.dataset.index = String(definitionIndex);
+            const analysis = rowAnalyses.get(glossary) ?? null;
+            let rowButton = null;
+            if (multiMeaning) {
+              definition.dataset.hdPickable = "";
+              rowButton = createPickButton(
+                "gsm-hoshidicts-pick-row",
+                `Select entry ${definitionIndex + 1} for Anki`,
+                () => toggleRowPick(glossary)
+              );
+            }
+            const rowControl = {
+              glossary,
+              definition,
+              rowButton,
+              rowNumber: definitionIndex + 1,
+              analysis,
+              senseGroups: [],
+            };
+            cardControl.rows.push(rowControl);
             // The engine's tag-bank tags, in Yomitan's order with their
             // category and notes. A reply from an older sharing host has only
             // definitionTags, whose tags look like category "default".
@@ -3936,6 +4234,7 @@
               }
               definition.appendChild(definitionTagRow);
             }
+            if (rowButton) definition.appendChild(rowButton);
             const content = documentRef.createElement("div");
             content.className = "gsm-hoshidicts-glossary-content";
             content.dataset.hoshidictsDictionary = dictionary;
@@ -3962,6 +4261,10 @@
                     ...(marked ? { language, direction } : {}),
                   }
                 );
+                if (multiMeaning && analysis) {
+                  attachSubSensePickers(content, analysis, rowControl);
+                  syncEntryPicks();
+                }
               } catch (error) {
                 const contextual = structuredContentRenderError(error, {
                   definitionIndex,
@@ -3996,6 +4299,7 @@
           glossaryGrid.appendChild(card);
         }
         entry.appendChild(glossaryGrid);
+        syncEntryPicks();
         // Fixed-width masonry cards cannot signal a change to their container.
         masonryObserver?.observe(glossaryGrid);
         for (const card of glossaryGrid.children) {
@@ -4518,6 +4822,7 @@
         }
         if (hasRendered) {
           if (onBeforeResultsRendered() === false) return;
+          if (selectionChanged) activePicks.clear();
         }
         if (hasRendered || !renderContext.preserveViewControls) contentScroll.scrollTop = 0;
         renderProjection(!hasRendered && renderContext.expandAll === true);
@@ -4732,6 +5037,7 @@
       renderResults,
       renderKanji,
       captureTermView: () => captureTermView?.(),
+      projectMiningResult: result => projectPickedResult(result, activePicks),
       // Native kanji dictionaries share one result and its toolbar action.
       currentEntryIndex: () => currentResultPanel ? currentEntryIndex() : 0,
       focusEntry,
@@ -4772,6 +5078,350 @@
         imagePreview.destroy();
         popup.removeEventListener("focusout", onPresentationFocusOut);
       },
+    };
+  }
+
+  const STRUCTURED_SINGLE_ELEMENT_TAGS = new Set([
+    "a", "br", "code", "details", "div", "em", "img", "li", "ol", "p", "rp", "rt",
+    "ruby", "small", "span", "strong", "sub", "summary", "sup", "table", "tbody",
+    "td", "tfoot", "th", "thead", "tr", "ul",
+  ]);
+  const NUMBERED_SECTION_HEADING = /^\d+\.\s/u;
+
+  function isRenderableGlossItem(item) {
+    if (item === null || item === undefined || Array.isArray(item)) return false;
+    if (typeof item === "string") return item.trim().length > 0;
+    return typeof item === "object";
+  }
+
+  function isStructuredElementNode(node, expectedTag = null) {
+    if (!node || typeof node !== "object" || Array.isArray(node) || typeof node.tag !== "string") return false;
+    const tag = node.tag.toLowerCase();
+    return expectedTag === null ? STRUCTURED_SINGLE_ELEMENT_TAGS.has(tag) : tag === expectedTag;
+  }
+
+  // Maps each top-level structured-content child to its rendered DOM `.children`
+  // index, or -1 for primitive text nodes. Returns null if any child could
+  // expand unpredictably (arrays, ignored or unknown tags), so DOM indexing
+  // never drifts from the JSON structure.
+  function structuredElementOffsets(nodes) {
+    const offsets = [];
+    let elementIndex = 0;
+    for (const node of nodes) {
+      if (node === null || node === undefined || typeof node === "string"
+          || typeof node === "number" || typeof node === "boolean") {
+        offsets.push(-1);
+        continue;
+      }
+      if (!isStructuredElementNode(node)) return null;
+      offsets.push(elementIndex);
+      elementIndex += 1;
+    }
+    return offsets;
+  }
+
+  function analyzeGlossarySenses(rawGlossary) {
+    if (typeof rawGlossary !== "string" || !rawGlossary) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(rawGlossary);
+    } catch {
+      return null;
+    }
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    const renderableIndices = [];
+    for (let index = 0; index < items.length; index += 1) {
+      if (isRenderableGlossItem(items[index])) renderableIndices.push(index);
+    }
+    if (renderableIndices.length >= 2) {
+      return { kind: "items", indices: renderableIndices, count: renderableIndices.length };
+    }
+    if (renderableIndices.length !== 1) return null;
+    const itemIndex = renderableIndices[0];
+    const item = items[itemIndex];
+    if (!item || typeof item !== "object" || item.type !== "structured-content") return null;
+    let nodes = item.content;
+    let wrapped = false;
+    if (isStructuredElementNode(nodes, "div") && Array.isArray(nodes.content)) {
+      nodes = nodes.content;
+      wrapped = true;
+    }
+    if (!Array.isArray(nodes)) return null;
+    const offsets = structuredElementOffsets(nodes);
+    if (!offsets) return null;
+
+    // Case 1: exactly one top-level <ol> whose children are >= 2 <li> senses
+    // (krdict-en, naver_ko_en KO-EN, wty-ko-en, general structured dictionaries).
+    // Rows with >= 2 top-level <ol>s (e.g. EN-KO entries in naver_ko_en) stay at
+    // row-level picking so later lists are never left unpickable.
+    const olIndices = [];
+    for (let index = 0; index < nodes.length; index += 1) {
+      if (isStructuredElementNode(nodes[index], "ol")) olIndices.push(index);
+    }
+    if (olIndices.length === 1) {
+      const listIndex = olIndices[0];
+      const listContent = nodes[listIndex].content;
+      if (Array.isArray(listContent) && listContent.length >= 2
+          && listContent.every(child => isStructuredElementNode(child, "li"))) {
+        return {
+          kind: "ol",
+          itemIndex,
+          wrapped,
+          listIndex,
+          elementOffset: offsets[listIndex],
+          count: listContent.length,
+        };
+      }
+    }
+    if (olIndices.length >= 2) return null;
+
+    // Case 2: flat numbered heading sections (`1. ...`, `2. ...`) using
+    // div[data-sc-content="h"] (Kimchi Grammar rows in korean_grammar.zip).
+    const headingIndices = [];
+    for (let index = 0; index < nodes.length; index += 1) {
+      const node = nodes[index];
+      if (isStructuredElementNode(node, "div") && node.data?.content === "h"
+          && typeof node.content === "string" && NUMBERED_SECTION_HEADING.test(node.content)) {
+        headingIndices.push(index);
+      }
+    }
+    if (headingIndices.length >= 2) {
+      let footerStart = nodes.length;
+      for (let index = headingIndices[headingIndices.length - 1] + 1; index < nodes.length; index += 1) {
+        const node = nodes[index];
+        if (isStructuredElementNode(node, "details")
+            || (isStructuredElementNode(node, "div") && (node.data?.content === "r" || node.data?.content === "h"))) {
+          footerStart = index;
+          break;
+        }
+      }
+      const sections = headingIndices.map((start, sectionIndex) => {
+        const end = sectionIndex + 1 < headingIndices.length ? headingIndices[sectionIndex + 1] : footerStart;
+        const elementOffsets = [];
+        for (let index = start; index < end; index += 1) {
+          if (offsets[index] >= 0) elementOffsets.push(offsets[index]);
+        }
+        return { start, end, anchorElementOffset: offsets[start], elementOffsets };
+      });
+      return { kind: "sections", itemIndex, wrapped, sections, count: sections.length };
+    }
+    return null;
+  }
+
+  function pruneGlossaryBySenses(rawGlossary, selectedIndices) {
+    const analysis = analyzeGlossarySenses(rawGlossary);
+    if (!analysis || !(selectedIndices instanceof Set) || selectedIndices.size === 0) return rawGlossary;
+    const parsed = JSON.parse(rawGlossary);
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    if (analysis.kind === "items") {
+      const kept = [];
+      for (let senseIndex = 0; senseIndex < analysis.indices.length; senseIndex += 1) {
+        if (selectedIndices.has(senseIndex)) kept.push(items[analysis.indices[senseIndex]]);
+      }
+      return kept.length > 0 ? JSON.stringify(kept) : rawGlossary;
+    }
+    const item = items[analysis.itemIndex];
+    const container = analysis.wrapped ? item.content : item;
+    if (analysis.kind === "ol") {
+      const list = container.content[analysis.listIndex];
+      const kept = list.content.filter((_, senseIndex) => selectedIndices.has(senseIndex));
+      if (kept.length === 0) return rawGlossary;
+      list.content = kept;
+    } else if (analysis.kind === "sections") {
+      const nodes = container.content;
+      const firstStart = analysis.sections[0].start;
+      const lastEnd = analysis.sections[analysis.sections.length - 1].end;
+      const next = nodes.slice(0, firstStart);
+      let keptAny = false;
+      for (let sectionIndex = 0; sectionIndex < analysis.sections.length; sectionIndex += 1) {
+        if (!selectedIndices.has(sectionIndex)) continue;
+        const section = analysis.sections[sectionIndex];
+        next.push(...nodes.slice(section.start, section.end));
+        keptAny = true;
+      }
+      if (!keptAny) return rawGlossary;
+      next.push(...nodes.slice(lastEnd));
+      container.content = next;
+    }
+    return JSON.stringify(Array.isArray(parsed) ? [item] : item);
+  }
+
+  const HAN_CHAR_PATTERN = /\p{Script=Han}/u;
+  const NON_HAN_PATTERN = /[^\p{Script=Han}]/gu;
+  const HANJA_VARIANT_SPLIT = /[/·ㆍ,;]+/u;
+  const BRACKETED_HANJA_PATTERN = /【([^】]*)】/u;
+  const WTY_HANJA_PATTERN = /\(hanja\s+([^)]+)\)/iu;
+  const PAREN_HANJA_PATTERN = /\(([^)]*\p{Script=Han}[^)]*)\)/u;
+
+  function extractHanjaVariantsFromText(text) {
+    if (typeof text !== "string" || !HAN_CHAR_PATTERN.test(text)) return [];
+    const variants = [];
+    const seen = new Set();
+    for (const part of text.split(HANJA_VARIANT_SPLIT)) {
+      const cleaned = part.normalize("NFC").replace(NON_HAN_PATTERN, "");
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        variants.push(cleaned);
+      }
+    }
+    return variants;
+  }
+
+  function findStructuredNode(node, predicate) {
+    if (!node) return null;
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        const found = findStructuredNode(child, predicate);
+        if (found) return found;
+      }
+      return null;
+    }
+    if (typeof node !== "object") return null;
+    if (predicate(node)) return node;
+    return findStructuredNode(node.content, predicate);
+  }
+
+  function extractStructuredText(node) {
+    if (typeof node === "string") return node;
+    if (Array.isArray(node)) return node.map(extractStructuredText).join("");
+    if (node && typeof node === "object") return extractStructuredText(node.content);
+    return "";
+  }
+
+  // Identifies Hanja breakdown dictionary entries (`【湖水】` + `div[r]` lines)
+  // and extracts normalized Hanja variant lists from word dictionary headers
+  // (krdict-en `title="word origin"`, naver_ko_en `div[h]`, wty-ko-en `(hanja ...)`).
+  function extractRowHanjaInfo(rawGlossary) {
+    if (typeof rawGlossary !== "string" || !rawGlossary) return null;
+    let parsed;
+    try {
+      parsed = JSON.parse(rawGlossary);
+    } catch {
+      return null;
+    }
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    const structured = items.find(item => item && typeof item === "object" && item.type === "structured-content");
+    if (!structured) return null;
+    let nodes = structured.content;
+    if (isStructuredElementNode(nodes, "div") && Array.isArray(nodes.content)) nodes = nodes.content;
+    if (!Array.isArray(nodes) || nodes.length === 0) return null;
+
+    const first = nodes[0];
+    // 1. Hanja breakdown dictionary row: leading `div[h]` with `【Hanja】` + `div[r]` rows and no `<ol>`.
+    if (isStructuredElementNode(first, "div") && first.data?.content === "h"
+        && typeof first.content === "string") {
+      const bracketed = BRACKETED_HANJA_PATTERN.exec(first.content);
+      const hasBreakdown = nodes.slice(1).some(node => isStructuredElementNode(node, "div") && node.data?.content === "r");
+      const hasOl = nodes.some(node => isStructuredElementNode(node, "ol"));
+      if (bracketed && hasBreakdown && !hasOl) {
+        const variants = extractHanjaVariantsFromText(bracketed[1]);
+        return variants.length > 0 ? { isHanjaDict: true, variants } : null;
+      }
+      // 2. Naver KO-EN Hanja header: leading `div[h]` like `(湖水)` or `(可歎―·可嘆―)`.
+      if (!bracketed) {
+        const variants = extractHanjaVariantsFromText(first.content);
+        if (variants.length > 0) return { isHanjaDict: false, variants };
+      }
+    }
+
+    // 3. krdict-en word origin span inside the leading header div.
+    const wordOrigin = findStructuredNode(first, node =>
+      node.title === "word origin" && typeof node.content === "string");
+    if (wordOrigin) {
+      const variants = extractHanjaVariantsFromText(wordOrigin.content);
+      if (variants.length > 0) return { isHanjaDict: false, variants };
+    }
+
+    // 4. wty-ko-en Grammar-content `(hanja 湖水)` or `(hanja 沙果/砂果)`.
+    const grammarContent = findStructuredNode(first, node =>
+      node.data?.content === "Grammar-content" && typeof node.content === "string");
+    if (grammarContent) {
+      const match = WTY_HANJA_PATTERN.exec(grammarContent.content);
+      if (match) {
+        const variants = extractHanjaVariantsFromText(match[1]);
+        if (variants.length > 0) return { isHanjaDict: false, variants };
+      }
+    }
+
+    // 5. Generic parenthesized Hanja in leading header div before <ol>.
+    if (isStructuredElementNode(first, "div")) {
+      const match = PAREN_HANJA_PATTERN.exec(extractStructuredText(first));
+      if (match) {
+        const variants = extractHanjaVariantsFromText(match[1]);
+        if (variants.length > 0) return { isHanjaDict: false, variants };
+      }
+    }
+    return null;
+  }
+
+  function sameVariantSet(variantsA, setB) {
+    if (variantsA.length !== setB.size) return false;
+    for (const variant of variantsA) {
+      if (!setB.has(variant)) return false;
+    }
+    return true;
+  }
+
+  // Matches picked word-dictionary rows to their corresponding Hanja dictionary
+  // rows: prefers exact Hanja variant-set matches (e.g. `沙果/砂果` → `【沙果/砂果】`),
+  // falling back to overlapping variants when no exact set match exists.
+  function matchHanjaGlossaries(glossaries, pickedSourceRows, infoMap = null) {
+    const infoOf = row => infoMap ? infoMap.get(row) : extractRowHanjaInfo(row.glossary);
+    const hanjaEntries = [];
+    for (const row of glossaries) {
+      const info = infoOf(row);
+      if (info?.isHanjaDict && info.variants.length > 0) hanjaEntries.push({ row, variants: info.variants });
+    }
+    if (hanjaEntries.length === 0) return [];
+    const matched = new Set();
+    for (const source of pickedSourceRows) {
+      const info = infoOf(source);
+      if (!info || info.isHanjaDict || info.variants.length === 0) continue;
+      const srcSet = new Set(info.variants);
+      const exact = hanjaEntries.filter(entry => sameVariantSet(entry.variants, srcSet));
+      const chosen = exact.length > 0
+        ? exact
+        : hanjaEntries.filter(entry => entry.variants.some(variant => srcSet.has(variant)));
+      for (const entry of chosen) matched.add(entry.row);
+    }
+    return [...matched];
+  }
+
+  // Per-dictionary selective mining: dictionaries with >= 1 picked row/sense
+  // are filtered to only their picked items; untouched dictionaries stay intact
+  // (e.g. a separate {single-glossary-hanja-dictionary} field). `pickedDictionaries`
+  // lets Anki's `|` fallback pipelines prioritize explicitly picked dictionaries.
+  function projectPickedResult(result, picks) {
+    if (!result?.term?.glossaries || !(picks instanceof Map) || picks.size === 0) {
+      return { result, pickedDictionaries: [] };
+    }
+    const pickedDictionaries = [];
+    const pickedDictSet = new Set();
+    for (const glossary of result.term.glossaries) {
+      const pick = picks.get(glossary);
+      if (pick === "all" || (pick instanceof Set && pick.size > 0)) {
+        if (!pickedDictSet.has(glossary.dictionary)) {
+          pickedDictSet.add(glossary.dictionary);
+          pickedDictionaries.push(glossary.dictionary);
+        }
+      }
+    }
+    if (pickedDictionaries.length === 0) return { result, pickedDictionaries: [] };
+    const glossaries = [];
+    for (const glossary of result.term.glossaries) {
+      if (!pickedDictSet.has(glossary.dictionary)) {
+        glossaries.push(glossary);
+        continue;
+      }
+      const pick = picks.get(glossary);
+      if (pick === "all") glossaries.push(glossary);
+      else if (pick instanceof Set && pick.size > 0) {
+        glossaries.push({ ...glossary, glossary: pruneGlossaryBySenses(glossary.glossary, pick) });
+      }
+    }
+    return {
+      result: { ...result, term: { ...result.term, glossaries } },
+      pickedDictionaries,
     };
   }
 
@@ -4873,5 +5523,11 @@
     kanjiEntryResult,
     characterEntryResult,
     metadataOptions,
+    analyzeGlossarySenses,
+    pruneGlossaryBySenses,
+    projectPickedResult,
+    extractHanjaVariantsFromText,
+    extractRowHanjaInfo,
+    matchHanjaGlossaries,
   };
 }));

@@ -2789,18 +2789,22 @@
         || ("lookupStats" in rendered && request?.blur?.autoplayHeld === true),
     });
     mining.bind(rendered.miningActions, { ...context, getRequest: result => {
+      const projected = level.view.projectMiningResult?.(result);
+      const effectiveResult = projected?.result ?? result;
+      const pickedDictionaries = projected?.pickedDictionaries;
       const candidate = level.activeCandidate;
       const selection = shadow.getSelection?.() ?? window.getSelection();
       // The view's own profile's dictionaries (docs/languages.md 8.1).
       const { dictionaries } = profileView(readingProfiles === null ? null : requestProfile(request));
       const frequencyModes = new Map(dictionaries.map(item => [item.title, item.frequencyMode]));
-      const term = { ...result.term, frequencies: result.term.frequencies.map(group =>
+      const term = { ...effectiveResult.term, frequencies: effectiveResult.term.frequencies.map(group =>
         ({ ...group, frequencyMode: frequencyModes.get(group.dictionary) })) };
-      return { ...result, term, generation: result.generation ?? level.activeTermRender.generation, sentence: candidate.sentence,
-        matchOffset: candidate.matchOffset, matched: sentenceMatchedText(candidate, result.matched || result.term.expression),
+      return { ...effectiveResult, term, generation: effectiveResult.generation ?? level.activeTermRender.generation, sentence: candidate.sentence,
+        matchOffset: candidate.matchOffset, matched: sentenceMatchedText(candidate, effectiveResult.matched || effectiveResult.term.expression),
         searchQuery: request?.payload?.text ?? request?.kanjiPayload?.character ?? candidate.query,
         popupSelectionText: selection?.anchorNode && level.popup.contains(selection.anchorNode) ? selection.toString() : "",
         documentTitle: document.title, audioSelection: audio.selectionFor(result) ?? undefined,
+        ...(pickedDictionaries?.length ? { pickedDictionaries } : {}),
         // Like Yomitan, a note mined on Hachidori's own page (the setup practice) has no source address.
         pageUrl: location.protocol === EXTENSION_PROTOCOL ? "" : location.href,
         dictionaryAliases: Object.fromEntries(dictionaries.filter(item => item.displayName).map(item => [item.title, item.displayName])),
@@ -2808,7 +2812,7 @@
         frequencyDictionaries: dictionaries.filter(item => item.enabled && item.frequencyCount > 0).map(item => item.title),
         // Once the records have profiles, each dictionary's direction and
         // target language travel beside its display name (docs/languages.md 12).
-        ...(readingProfiles === null ? {} : miningLanguageFields(result, request)),
+        ...(readingProfiles === null ? {} : miningLanguageFields(effectiveResult, request)),
         // Experimental Netflix and YouTube mining: the root popup's pinned cue,
         // and for the root lookup the whole cue as its sentence.
         ...(videoMiningEnabled() ? VIDEO_SITE.api().miningFields(rootLevel.activeCandidate?.videoObservation,

@@ -236,14 +236,17 @@ export function isAnkiAudioOnlyTemplate(template) {
   return hasAudio && !rest.trim();
 }
 
-export function renderAnkiTemplate(template, values) {
+export function renderAnkiTemplate(template, values, preferredMarkers = null) {
   const errors = ankiTemplateErrors(template);
   if (errors.length) throw new Error(errors.join("\n"));
   return template.split(BREAK_PATTERN).flatMap(segment => {
     const markers = [...segment.matchAll(MARKER_PATTERN)];
     const rendered = segment.replace(MARKER_PATTERN, (_, raw) => {
-      for (const part of raw.split("|")) {
-        const key = part.trim().toLowerCase();
+      const parts = raw.split("|").map(part => part.trim().toLowerCase());
+      const ordered = preferredMarkers?.size
+        ? [...parts.filter(key => preferredMarkers.has(key)), ...parts.filter(key => !preferredMarkers.has(key))]
+        : parts;
+      for (const key of ordered) {
         const val = values[key] ?? values[MARKER_ALIASES.get(key)] ?? "";
         if (String(val).trim()) return encodeAnkiClozeBraces(val);
       }

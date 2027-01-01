@@ -5,6 +5,7 @@
   "use strict";
   const RENDER_METHODS = new Set(["renderResults", "renderKanji", "renderNotice", "renderLookupFailure"]);
   const METHODS = [...RENDER_METHODS, "captureTermView", "currentEntryIndex", "focusEntry", "hideImagePreview",
+    "projectMiningResult",
     "scheduleMasonry", "setDefinitionBlurState", "setLookupStats", "setToolbarPosition", "setCustomButtons",
     "setSourceHighlightEnabled", "updateDictionaryPresentation", "flushDictionaryPresentation", "closeNoteForm", "closeActionMenu"];
 
