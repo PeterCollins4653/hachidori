@@ -4215,6 +4215,36 @@
 
         const glossaryGrid = documentRef.createElement("div");
         glossaryGrid.className = "gsm-hoshidicts-glossary-grid";
+        const rowControlsByElement = new Map();
+        if (multiMeaning) {
+          let pickDragStart = null;
+          glossaryGrid.addEventListener("mousedown", (event) => {
+            pickDragStart = event.button === 0 ? { x: event.clientX, y: event.clientY } : null;
+          });
+          glossaryGrid.addEventListener("click", (event) => {
+            const dragStart = pickDragStart;
+            pickDragStart = null;
+            const root = popup.getRootNode?.();
+            const selection = root?.getSelection?.() ?? documentRef.defaultView?.getSelection?.() ?? null;
+            const host = root?.host ?? popup;
+            const hit = resolveDefinitionAreaPick(event, {
+              dragStart,
+              popup,
+              rowControlsByElement,
+              selection,
+              compactLayout: host?.dataset?.hoshidictsGlossaryLayout === "compact",
+            });
+            if (!hit) return;
+            event.preventDefault();
+            currentEntry = entry;
+            dictionaryNavigation = null;
+            if (hit.kind === "sense") {
+              toggleSensePick(hit.rowControl.glossary, hit.senseIndex, hit.senseCount);
+            } else {
+              toggleRowPick(hit.rowControl.glossary);
+            }
+          });
+        }
         for (const [dictionary, glossaries] of groupedGlossaries) {
           // Always open, as in Yomitan: only disclosures a dictionary authors
           // inside its own content collapse.
@@ -4257,6 +4287,7 @@
               senseGroups: [],
             };
             cardControl.rows.push(rowControl);
+            if (multiMeaning) rowControlsByElement.set(definition, rowControl);
             // The engine's tag-bank tags, in Yomitan's order with their
             // category and notes. A reply from an older sharing host has only
             // definitionTags, whose tags look like category "default".
@@ -5727,6 +5758,47 @@
     return { sync };
   }
 
+  const PICK_AREA_DRAG_PX = 4;
+  const PICK_AREA_INTERACTIVE_SELECTOR = "a, button, summary, input, select, textarea, label, img";
+
+  function resolveDefinitionAreaPick(event, {
+    dragStart = null,
+    popup = null,
+    rowControlsByElement,
+    selection = null,
+    compactLayout = false,
+  }) {
+    if (!event || event.defaultPrevented) return null;
+    if ((event.button ?? 0) !== 0 || (event.detail ?? 1) >= 2) return null;
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return null;
+    if (dragStart && Math.hypot((event.clientX ?? 0) - dragStart.x, (event.clientY ?? 0) - dragStart.y) >= PICK_AREA_DRAG_PX) {
+      return null;
+    }
+    if (selection && !selection.isCollapsed && (!popup || !selection.anchorNode || popup.contains(selection.anchorNode))) {
+      return null;
+    }
+    const target = event.target?.nodeType === 3 ? event.target.parentElement : event.target;
+    if (!target || typeof target.closest !== "function") return null;
+    if (target.closest(PICK_AREA_INTERACTIVE_SELECTOR)) return null;
+    const definition = target.closest(".definition-item[data-hd-pickable]");
+    if (!definition) return null;
+    const definitions = definition.closest(".gsm-hoshidicts-definitions");
+    const blurState = definitions?.dataset?.definitionBlurState;
+    if (blurState === "blurred" || blurState === "pending") return null;
+    const rowControl = rowControlsByElement?.get(definition);
+    if (!rowControl) return null;
+    const senseNode = target.closest("[data-hd-pick-sense]");
+    if (senseNode && definition.contains(senseNode)) {
+      const senseIndex = Number(senseNode.dataset?.hdPickSense);
+      const compactHidden = compactLayout && rowControl.analysis?.kind === "items";
+      if (!compactHidden && Number.isInteger(senseIndex) && senseIndex >= 0
+          && senseIndex < rowControl.senseGroups.length && rowControl.analysis) {
+        return { kind: "sense", rowControl, senseIndex, senseCount: rowControl.analysis.count };
+      }
+    }
+    return { kind: "row", rowControl };
+  }
+
   return {
     findDifferentDictionary,
     createPopupAppearance,
@@ -5761,5 +5833,6 @@
     extractRowHanjaInfo,
     matchHanjaGlossaries,
     analyzeCompanionGlossaries,
+    resolveDefinitionAreaPick,
   };
 }));

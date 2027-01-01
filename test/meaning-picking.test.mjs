@@ -21,6 +21,7 @@ const {
   extractRowHanjaInfo,
   matchHanjaGlossaries,
   analyzeCompanionGlossaries,
+  resolveDefinitionAreaPick,
 } = HDPopup;
 
 function krdictRow(word, homonym, hanja, pos, level, pronunciation, senses, { withExamples = false } = {}) {
@@ -632,6 +633,165 @@ test("companion selective mining works on fresh notes and duplicate notes (Add d
   assert.ok(!updatedNotes[0].fields.Definition.includes("용례"));
 });
 
+test("resolveDefinitionAreaPick maps sub-sense vs row clicks and guards drags, selections, and controls", () => {
+  function makeNode({ tag = "div", classes = [], attrs = {}, dataset = {}, parent = null } = {}) {
+    const classSet = new Set(classes);
+    const node = {
+      nodeType: 1,
+      localName: tag,
+      dataset,
+      parentElement: parent,
+      contains(other) {
+        for (let cur = other; cur; cur = cur.parentElement) if (cur === node) return true;
+        return false;
+      },
+      matches(selector) {
+        return selector.split(",").some(part => {
+          const s = part.trim();
+          if (s === ".definition-item[data-hd-pickable]") {
+            return classSet.has("definition-item") && Object.hasOwn(attrs, "data-hd-pickable");
+          }
+          if (s === ".gsm-hoshidicts-definitions") return classSet.has("gsm-hoshidicts-definitions");
+          if (s === "[data-hd-pick-sense]") return Object.hasOwn(dataset, "hdPickSense");
+          return s === tag;
+        });
+      },
+      closest(selector) {
+        for (let cur = node; cur; cur = cur.parentElement) {
+          if (cur.matches(selector)) return cur;
+        }
+        return null;
+      },
+    };
+    return node;
+  }
+
+  const popup = makeNode({ tag: "div", classes: ["popup"] });
+  const definitions = makeNode({ tag: "ol", classes: ["gsm-hoshidicts-definitions"], parent: popup });
+  const multiDef = makeNode({
+    tag: "li",
+    classes: ["definition-item"],
+    attrs: { "data-hd-pickable": "" },
+    parent: definitions,
+  });
+  const headerDiv = makeNode({ tag: "div", parent: multiDef });
+  const senseLi = makeNode({ tag: "li", dataset: { hdPickSense: "1" }, parent: multiDef });
+  const senseTextEl = makeNode({ tag: "div", parent: senseLi });
+  const summaryEl = makeNode({ tag: "summary", parent: senseLi });
+  const linkEl = makeNode({ tag: "a", parent: senseLi });
+  const circleBtn = makeNode({ tag: "button", parent: senseLi });
+  const imgEl = makeNode({ tag: "img", parent: senseLi });
+
+  const singleDef = makeNode({
+    tag: "li",
+    classes: ["definition-item"],
+    attrs: { "data-hd-pickable": "" },
+    parent: definitions,
+  });
+  const singleTextEl = makeNode({ tag: "div", parent: singleDef });
+
+  const multiRowControl = {
+    glossary: { id: "kr" },
+    definition: multiDef,
+    analysis: { kind: "ol", count: 3 },
+    senseGroups: [{}, {}, {}],
+  };
+  const singleRowControl = {
+    glossary: { id: "hj" },
+    definition: singleDef,
+    analysis: null,
+    senseGroups: [],
+  };
+  const rowControlsByElement = new Map([
+    [multiDef, multiRowControl],
+    [singleDef, singleRowControl],
+  ]);
+
+  const baseClick = target => ({
+    target,
+    button: 0,
+    detail: 1,
+    clientX: 100,
+    clientY: 100,
+    defaultPrevented: false,
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+  });
+
+  // 1. Clicking inside a sub-sense targets that exact sub-sense.
+  const senseHit = resolveDefinitionAreaPick(baseClick(senseTextEl), {
+    dragStart: { x: 100, y: 101 },
+    popup,
+    rowControlsByElement,
+  });
+  assert.deepEqual(senseHit, { kind: "sense", rowControl: multiRowControl, senseIndex: 1, senseCount: 3 });
+
+  // Text-node event target inside a sub-sense is normalized to its parent element.
+  const textNodeHit = resolveDefinitionAreaPick(baseClick({ nodeType: 3, parentElement: senseTextEl }), {
+    dragStart: { x: 100, y: 100 },
+    popup,
+    rowControlsByElement,
+  });
+  assert.deepEqual(textNodeHit, { kind: "sense", rowControl: multiRowControl, senseIndex: 1, senseCount: 3 });
+
+  // 2. Clicking the row header outside sub-senses or a single-sense row targets the whole row.
+  assert.deepEqual(
+    resolveDefinitionAreaPick(baseClick(headerDiv), { popup, rowControlsByElement }),
+    { kind: "row", rowControl: multiRowControl },
+  );
+  assert.deepEqual(
+    resolveDefinitionAreaPick(baseClick(singleTextEl), { popup, rowControlsByElement }),
+    { kind: "row", rowControl: singleRowControl },
+  );
+
+  // 3. Compact layout falls back to row pick for inline `items` senses, but keeps `ol` senses.
+  const itemsRowControl = {
+    glossary: { id: "plain" },
+    definition: multiDef,
+    analysis: { kind: "items", count: 3 },
+    senseGroups: [{}, {}, {}],
+  };
+  assert.deepEqual(
+    resolveDefinitionAreaPick(baseClick(senseTextEl), {
+      popup,
+      rowControlsByElement: new Map([[multiDef, itemsRowControl]]),
+      compactLayout: true,
+    }),
+    { kind: "row", rowControl: itemsRowControl },
+  );
+  assert.deepEqual(
+    resolveDefinitionAreaPick(baseClick(senseTextEl), { popup, rowControlsByElement, compactLayout: true }),
+    { kind: "sense", rowControl: multiRowControl, senseIndex: 1, senseCount: 3 },
+  );
+
+  // 4. Interactive descendants are ignored (preventing double-toggles & preserving native actions).
+  for (const interactive of [summaryEl, linkEl, circleBtn, imgEl]) {
+    assert.equal(resolveDefinitionAreaPick(baseClick(interactive), { popup, rowControlsByElement }), null);
+  }
+
+  // 5. Drags, active text selections, double-clicks, modifiers, and blurred states are ignored.
+  assert.equal(resolveDefinitionAreaPick(baseClick(senseTextEl), {
+    dragStart: { x: 90, y: 100 },
+    popup,
+    rowControlsByElement,
+  }), null);
+  assert.equal(resolveDefinitionAreaPick(baseClick(senseTextEl), {
+    popup,
+    rowControlsByElement,
+    selection: { isCollapsed: false, anchorNode: senseTextEl },
+  }), null);
+  assert.equal(resolveDefinitionAreaPick({ ...baseClick(senseTextEl), detail: 2 }, { popup, rowControlsByElement }), null);
+  assert.equal(resolveDefinitionAreaPick({ ...baseClick(senseTextEl), shiftKey: true }, { popup, rowControlsByElement }), null);
+  assert.equal(resolveDefinitionAreaPick({ ...baseClick(senseTextEl), defaultPrevented: true }, { popup, rowControlsByElement }), null);
+
+  definitions.dataset.definitionBlurState = "blurred";
+  assert.equal(resolveDefinitionAreaPick(baseClick(senseTextEl), { popup, rowControlsByElement }), null);
+  definitions.dataset.definitionBlurState = "pending";
+  assert.equal(resolveDefinitionAreaPick(baseClick(senseTextEl), { popup, rowControlsByElement }), null);
+});
+
 // Optional jsdom DOM & interaction contract test (runs whenever jsdom is available).
 let JSDOM = null;
 try {
@@ -740,4 +900,18 @@ test("Default popup click-to-pick DOM, lazy clear pill, and currentEntry trackin
   clearBtn.click();
   assert.equal(popup.querySelector(".gsm-hoshidicts-pick-clear"), null);
   assert.equal(view.projectMiningResult(multiResult).result, multiResult);
+
+  // 3. Whole-area clicking: click sense text directly, then click row preamble outside senses.
+  const senseText = defItems[0].querySelector('[data-hd-pick-sense="2"] > div');
+  assert.ok(senseText);
+  senseText.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 50, clientY: 50 }));
+  senseText.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 50, clientY: 50 }));
+  assert.equal(defItems[0].dataset.hdPick, "partial");
+  assert.equal(senseButtons[2].getAttribute("aria-pressed"), "true");
+
+  // Clicking the Hanja single-sense row body toggles that whole row.
+  const hjBody = defItems[1].querySelector(".gsm-hoshidicts-glossary-content");
+  hjBody.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, button: 0, clientX: 50, clientY: 80 }));
+  hjBody.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: 50, clientY: 80 }));
+  assert.equal(defItems[1].dataset.hdPick, "selected");
 });
